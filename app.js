@@ -105,11 +105,16 @@
     }
   }
 
-  function saveState(triggerSync = true) {
+  function saveState(triggerSync = true, immediate = false) {
     state.updatedAt = new Date().toISOString();
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     if (triggerSync) {
-      scheduleCloudPush();
+      if (immediate) {
+        clearTimeout(syncTimeout);
+        syncWithOneDrive(true);
+      } else {
+        scheduleCloudPush();
+      }
     }
   }
 
@@ -181,16 +186,17 @@
 
   async function syncWithOneDrive(pushOnly = false) {
     if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn()) {
-      setSyncUi('', 'Lokal');
+      const hasCfg = !!(loadSyncConfig().clientId);
+      setSyncUi('', hasCfg && window.QuestCloudSync && window.QuestCloudSync.wasConnected() ? 'Sync (1-Klick)' : 'Lokal');
       return;
     }
     setSyncUi('syncing', 'Synct...');
     try {
       const remoteResult = await window.QuestCloudSync.pullAll(state);
-      if (!pushOnly && remoteResult.mergedState) {
+      if (remoteResult.mergedState) {
         state = remoteResult.mergedState;
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        renderAll();
+        if (!pushOnly) renderAll();
       }
       await window.QuestCloudSync.pushState(state);
       setSyncUi('synced', 'Google Drive');
@@ -1789,9 +1795,9 @@
       markDeleted(id);
       state.timeEntries = state.timeEntries.filter((x) => x.id !== id);
       closeSessionModal();
-      saveState();
+      saveState(true, true);
       renderAll();
-      showToast('Session gelöscht.');
+      showToast(window.QuestCloudSync && window.QuestCloudSync.isSignedIn() ? 'Session gelöscht & gesynct.' : 'Lokal gelöscht (oben auf Sync tippen).');
     });
 
     const calGrid = document.getElementById('cal-grid-container');
