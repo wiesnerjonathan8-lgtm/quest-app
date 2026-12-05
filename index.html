@@ -35,17 +35,17 @@
 
     <!-- Main Content Views -->
     <main class="main-content">
-      <!-- TAB 1: FOKUS / HOME (Priorität: Wochenziele als Quests + einklappbare Zusatz-Tasks) -->
+      <!-- TAB 1: FOKUS (Smarter Single-Task Fokus: erkennt was gerade dran ist) -->
       <section id="view-focus" class="view active">
         <div class="home-header">
           <div>
             <h1 id="home-date-title" class="home-date-title">Heute</h1>
-            <p class="subtitle">Wochenziele zuerst – immer nur ein aktiver Fokus-Timer.</p>
+            <p class="subtitle">Erkennt automatisch, was laut deinem Planer jetzt dran ist.</p>
           </div>
           <div class="home-week-meter">
             <div class="home-meter-top">
               <strong id="home-today-time">0h 00m heute</strong>
-              <span id="home-week-time">0.0 / 0h Woche</span>
+              <span id="home-week-time">0.0 / 0h Ziele</span>
             </div>
             <div class="progress-track">
               <div id="home-week-bar" class="progress-fill gold-fill" style="width:0%"></div>
@@ -53,47 +53,20 @@
           </div>
         </div>
 
-        <!-- Aktiv laufender Timer-Banner (nur sichtbar wenn ein Timer läuft) -->
-        <div id="active-timer-banner" class="active-timer-banner hidden">
-          <div class="banner-left">
-            <span class="area-dot" id="banner-dot"></span>
-            <div>
-              <div class="banner-label">AKTIVER FOKUS</div>
-              <div class="banner-title" id="banner-title">Quest</div>
-            </div>
-          </div>
-          <div class="banner-right">
-            <span class="banner-clock" id="banner-clock">00:00:00</span>
-            <button id="banner-stop-btn" class="btn btn-sm btn-secondary">Pause</button>
-            <button id="banner-done-btn" class="btn btn-sm btn-success hidden">Erledigt</button>
-          </div>
-        </div>
+        <!-- Haupt-Fokus-Karte (Laufend ODER automatisch erkannter nächster Task) -->
+        <div id="smart-focus-card" class="smart-focus-card"></div>
 
-        <!-- PRIORITÄT 1: WOCHENZIELE (QUEST WORK) -->
-        <div class="quest-section">
-          <div class="quest-section-head">
-            <span class="section-kicker">QUEST WORK · WOCHENZIELE (PRIORITÄT)</span>
-            <button id="home-manage-goals-btn" class="btn-link" style="font-size:0.8rem;">Ziele verwalten</button>
-          </div>
-          <div id="home-quests-list" class="quest-cards-list"></div>
-        </div>
-
-        <!-- PRIORITÄT 2: ZUSÄTZLICHE TASKS (OTHER - AUFKLAPPBAR) -->
-        <div class="quest-section">
+        <!-- Kompakte Schnellauswahl: Heute geplant & Ziele (aufklappbar) -->
+        <div class="quest-section" style="margin-top:20px;">
           <div class="quest-section-head">
             <button type="button" id="toggle-other-tasks-btn" class="collapse-toggle">
-              <span class="section-kicker" style="margin:0;">ZUSÄTZLICHE TASKS (OTHER)</span>
+              <span class="section-kicker" style="margin:0;">WEITERE HEUTIGE TASKS &amp; ZIELE</span>
               <span id="other-tasks-count" class="count-pill">0</span>
-              <span id="other-tasks-chevron" class="chevron">▾</span>
+              <span id="other-tasks-chevron" class="chevron">▸</span>
             </button>
+            <button id="home-manage-goals-btn" class="btn-link" style="font-size:0.8rem;">Zum Planer</button>
           </div>
-
-          <div id="other-tasks-body" class="other-tasks-body">
-            <form id="quick-start-form" class="other-add-form">
-              <input type="text" id="quick-task-input" placeholder="Zusätzliche Task hinzufügen..." required />
-              <select id="quick-goal-select"></select>
-              <button type="submit" class="btn btn-secondary btn-sm">+ Task</button>
-            </form>
+          <div id="other-tasks-body" class="other-tasks-body collapsed">
             <div id="home-other-list" class="quest-cards-list"></div>
           </div>
         </div>
@@ -120,18 +93,19 @@
         <div id="done-list-container" class="stack-list"></div>
       </section>
 
-      <!-- TAB 3: WOCHE & ZIELE (Wochenboard Mo-So + Input-Ziele) -->
+      <!-- TAB 3: PLANER (Wochenboard Mo-So + Ziele mit Woche/Monat/Jahr + Wiederkehrend) -->
       <section id="view-goals" class="view view-wide">
         <div class="section-header">
           <div>
-            <h2>Wochenboard &amp; Ziele</h2>
-            <p class="subtitle">Plane deine Woche (Mo–So) und starte jede Quest mit 1 Klick.</p>
+            <h2>Planer</h2>
+            <p class="subtitle">Plane Aufgaben (auch wiederkehrend), verwalte Ziele und starte direkt.</p>
           </div>
           <div class="week-nav">
             <button id="week-prev-btn" class="btn btn-sm btn-secondary" aria-label="Vorherige Woche">◀</button>
             <button id="week-today-btn" class="btn btn-sm btn-secondary">Heute</button>
             <span id="week-range-label" class="week-range-label">KW</span>
             <button id="week-next-btn" class="btn btn-sm btn-secondary" aria-label="Nächste Woche">▶</button>
+            <button id="open-new-task-modal-btn" class="btn btn-sm btn-primary">+ Quest</button>
           </div>
         </div>
 
@@ -141,70 +115,74 @@
         <!-- 7-Day Weekly Board -->
         <div id="week-board-container" class="week-board"></div>
 
-        <!-- Quick-Add Task Bar (mit Tag & optionaler Uhrzeit) -->
+        <!-- Ziele (Priorität: Woche / Monat / Jahr) -->
         <div class="card compact-card">
           <div class="card-head">
-            <h3>Neue Quest planen</h3>
+            <h3>Ziele &amp; Zeitbudgets (Priorität)</h3>
+            <button id="toggle-add-goal-btn" class="btn btn-sm btn-secondary">+ Ziel</button>
           </div>
-          <form id="add-pool-task-form" class="task-plan-form">
-            <input type="text" id="pool-task-title" placeholder="Aufgabe..." required />
-            <select id="pool-task-goal"></select>
-            <input type="date" id="pool-task-date" title="Wochentag (leer = Pool)" />
-            <input type="time" id="pool-task-time" title="Optionale Uhrzeit" />
-            <button type="submit" class="btn btn-primary btn-sm">+ Hinzufügen</button>
+
+          <form id="add-goal-form" class="inline-form hidden">
+            <div class="goal-create-grid-4">
+              <label class="field-label">
+                <span>Ziel (Name)</span>
+                <input type="text" id="new-goal-title" placeholder="z. B. Trading, Trainieren, Lesen" required />
+              </label>
+              <label class="field-label">
+                <span>Stunden</span>
+                <input type="number" id="new-goal-hours" step="0.5" min="0.5" max="1000" value="5" required />
+              </label>
+              <label class="field-label">
+                <span>Zeitraum</span>
+                <select id="new-goal-period">
+                  <option value="week">Pro Woche</option>
+                  <option value="month">Pro Monat</option>
+                  <option value="year">Pro Jahr</option>
+                </select>
+              </label>
+              <label class="field-label">
+                <span>Farbe</span>
+                <input type="color" id="new-goal-color" value="#6366f1" title="Farbe" style="height:40px;padding:4px;" />
+              </label>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Ziel speichern</button>
           </form>
+
+          <div id="goals-list-container" class="goals-list"></div>
         </div>
 
         <!-- Ungeplanter Pool -->
         <div class="card compact-card" id="unscheduled-pool-card">
           <div class="card-head">
             <h3>Ohne Tag (Pool)</h3>
-            <span class="hint-text" style="margin:0">Ziehe Aufgaben in einen Wochentag oder starte direkt</span>
+            <button id="add-pool-only-btn" class="btn btn-sm btn-secondary">+ In Pool</button>
           </div>
           <div id="pool-list-container" class="stack-list"></div>
         </div>
-
-        <!-- Wochen-Input-Ziele -->
-        <div class="card compact-card">
-          <div class="card-head">
-            <h3>Wochen-Input-Ziele</h3>
-            <button id="toggle-add-goal-btn" class="btn btn-sm btn-secondary">+ Ziel / Bereich</button>
-          </div>
-
-          <form id="add-goal-form" class="inline-form hidden">
-            <div class="goal-create-grid">
-              <label class="field-label">
-                <span>Wochenziel (Name)</span>
-                <input type="text" id="new-goal-title" placeholder="z. B. Trading, Trainieren, Essen" required />
-              </label>
-              <label class="field-label">
-                <span>Ziel (Stunden / Woche)</span>
-                <input type="number" id="new-goal-hours" step="0.5" min="0.5" max="100" value="5" required />
-              </label>
-              <label class="field-label">
-                <span>Farbe</span>
-                <input type="color" id="new-goal-color" value="#6366f1" title="Farbe des Wochenziels" style="height:40px;padding:4px;" />
-              </label>
-            </div>
-            <button type="submit" class="btn btn-primary btn-sm">Wochenziel speichern</button>
-          </form>
-
-          <div id="goals-list-container" class="goals-list"></div>
-        </div>
       </section>
 
-      <!-- TAB 3B: KALENDER (Stunden-Timeline: Google Termine + private Quest-Sessions) -->
+      <!-- TAB 3B: KALENDER (Stunden-Timeline mit Ansichten & Zoom) -->
       <section id="view-calendar" class="view view-wide">
         <div class="section-header">
           <div>
             <h2>Kalender-Timeline</h2>
-            <p class="subtitle">Google-Termine (bearbeitbar) &amp; deine privaten Quest-Sessions im Zeitstrahl.</p>
+            <p class="subtitle">Google-Termine (bearbeitbar) &amp; deine privaten Quest-Sessions.</p>
           </div>
           <div class="week-nav">
-            <button id="cal-prev-btn" class="btn btn-sm btn-secondary" aria-label="Vorherige Woche">◀</button>
+            <div class="segmented-ctrl" id="cal-view-switch">
+              <button type="button" class="seg-btn" data-cal-mode="day">Tag</button>
+              <button type="button" class="seg-btn" data-cal-mode="3day">3 Tage</button>
+              <button type="button" class="seg-btn active" data-cal-mode="week">Woche</button>
+            </div>
+            <div class="segmented-ctrl">
+              <button type="button" id="cal-zoom-out-btn" class="seg-btn" title="Herauszoomen">−</button>
+              <span id="cal-zoom-label" class="seg-label">100%</span>
+              <button type="button" id="cal-zoom-in-btn" class="seg-btn" title="Reinzoomen">+</button>
+            </div>
+            <button id="cal-prev-btn" class="btn btn-sm btn-secondary" aria-label="Zurück">◀</button>
             <button id="cal-today-btn" class="btn btn-sm btn-secondary">Heute</button>
             <span id="cal-range-label" class="week-range-label">KW</span>
-            <button id="cal-next-btn" class="btn btn-sm btn-secondary" aria-label="Nächste Woche">▶</button>
+            <button id="cal-next-btn" class="btn btn-sm btn-secondary" aria-label="Vor">▶</button>
             <button id="cal-new-event-btn" class="btn btn-sm btn-primary">+ Termin</button>
           </div>
         </div>
@@ -279,7 +257,7 @@
       </button>
       <button class="nav-item" data-tab="goals">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-        <span>Woche</span>
+        <span>Planer</span>
       </button>
       <button class="nav-item" data-tab="calendar">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
@@ -351,6 +329,52 @@
       <div class="modal-body">
         <div id="pick-modal-list" class="stack-list"></div>
       </div>
+    </div>
+  </div>
+
+  <!-- Kompaktes Quest-Erstellen-Modal (mit Wiederholung) -->
+  <div id="task-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="task-modal-title">
+    <div class="modal-backdrop" id="close-task-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="task-modal-title">Neue Quest planen</h3>
+        <button id="close-task-btn" class="icon-btn" aria-label="Schließen">✕</button>
+      </div>
+      <form id="add-pool-task-form" class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <label class="field-label">
+          <span>Aufgabe</span>
+          <input type="text" id="pool-task-title" placeholder="z. B. Chart-Analyse, 30 Min. Laufen..." required />
+        </label>
+        <div class="form-grid" style="grid-template-columns:1fr 1fr;">
+          <label class="field-label">
+            <span>Ziel</span>
+            <select id="pool-task-goal"></select>
+          </label>
+          <label class="field-label">
+            <span>Wiederholung</span>
+            <select id="pool-task-recurrence">
+              <option value="none">Einmalig</option>
+              <option value="daily">Täglich</option>
+              <option value="weekdays">Werktags (Mo–Fr)</option>
+              <option value="weekly">Wöchentlich (dieser Wochentag)</option>
+            </select>
+          </label>
+        </div>
+        <div class="form-grid" style="grid-template-columns:1fr 1fr;">
+          <label class="field-label">
+            <span>Datum (leer = Pool)</span>
+            <input type="date" id="pool-task-date" />
+          </label>
+          <label class="field-label">
+            <span>Uhrzeit (optional, für Smart-Fokus)</span>
+            <input type="time" id="pool-task-time" />
+          </label>
+        </div>
+        <div class="modal-btn-row" style="justify-content:flex-end;">
+          <button type="button" id="cancel-task-btn" class="btn btn-secondary btn-sm">Abbrechen</button>
+          <button type="submit" class="btn btn-primary btn-sm">Quest speichern</button>
+        </div>
+      </form>
     </div>
   </div>
 
