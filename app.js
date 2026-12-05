@@ -29,6 +29,7 @@
   let calWeekOffset = 0;
   let calMobileDate = null;
   let calendarEvents = loadCachedCalendarEvents();
+  let otherTasksCollapsed = true;
 
   // --- Utilities ---
   function uid(prefix) {
@@ -195,35 +196,62 @@
       .filter((e) => e.goalId === goalId && isSameIsoWeek(e.startedAt, weekKey))
       .reduce((acc, e) => acc + (e.durationSeconds || 0), 0);
     if (state.activeTimer) {
-      const activeTask = getActiveTask();
-      if (activeTask && activeTask.goalId === goalId) {
+      const activeTask = state.activeTimer.taskId ? state.tasks.find((t) => t.id === state.activeTimer.taskId) : null;
+      const activeGoalId = state.activeTimer.goalId || (activeTask && activeTask.goalId);
+      if (activeGoalId === goalId) {
         total += Math.max(0, Math.floor((Date.now() - state.activeTimer.startedAt) / 1000));
       }
     }
     return total;
   }
 
-  // --- Core Actions (Single-Task + Timer) ---
-  function startTimerForTask(taskId) {
-    if (state.activeTimer) {
-      if (state.activeTimer.taskId === taskId) return;
+  // --- Core Actions (Single-Task / Direct Quest Goal + Timer) ---
+  function startTimerForGoal(goalId) {
+    if (state.activeTimer && !state.activeTimer.taskId && state.activeTimer.goalId === goalId) {
       stopTimer();
+      return;
     }
-    state.activeTimer = { taskId, startedAt: Date.now() };
+    stopTimer();
+    const goal = getGoal(goalId);
+    if (!goal) return;
+    state.tasks.forEach((t) => {
+      if (t.status === 'active') t.status = 'backlog';
+    });
+    state.activeTimer = { taskId: null, goalId: goal.id, title: goal.title, startedAt: Date.now() };
     saveState();
-    renderFocus();
+    renderAll();
+  }
+
+  function startTimerForTask(taskId) {
+    if (state.activeTimer && state.activeTimer.taskId === taskId) {
+      stopTimer();
+      return;
+    }
+    stopTimer();
+    const task = state.tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    state.tasks.forEach((t) => {
+      if (t.status === 'active') t.status = 'backlog';
+    });
+    task.status = 'active';
+    state.activeTimer = { taskId: task.id, goalId: task.goalId || null, title: task.title, startedAt: Date.now() };
+    saveState();
+    renderAll();
   }
 
   function stopTimer() {
     if (!state.activeTimer) return;
-    const { taskId, startedAt } = state.activeTimer;
+    const { taskId, goalId, title, startedAt } = state.activeTimer;
     const endedAt = Date.now();
     const durationSeconds = Math.max(1, Math.floor((endedAt - startedAt) / 1000));
-    const task = state.tasks.find((t) => t.id === taskId);
+    const task = taskId ? state.tasks.find((t) => t.id === taskId) : null;
+    const resolvedGoalId = goalId || (task ? task.goalId : null);
+    const goal = resolvedGoalId ? getGoal(resolvedGoalId) : null;
     state.timeEntries.push({
       id: uid('te'),
-      taskId,
-      goalId: task ? task.goalId : null,
+      taskId: taskId || null,
+      goalId: resolvedGoalId,
+      title: title || (task ? task.title : (goal ? goal.title : 'Quest')),
       startedAt: new Date(startedAt).toISOString(),
       endedAt: new Date(endedAt).toISOString(),
       durationSeconds
@@ -235,7 +263,6 @@
 
   function activateTask(taskId, autoStart = false) {
     stopTimer();
-    // Enforce Principle 1: only ONE active task at a time
     state.tasks.forEach((t) => {
       if (t.status === 'active') t.status = 'backlog';
     });
@@ -243,7 +270,7 @@
     if (target) {
       target.status = 'active';
       if (autoStart) {
-        state.activeTimer = { taskId: target.id, startedAt: Date.now() };
+        state.activeTimer = { taskId: target.id, goalId: target.goalId || null, title: target.title, startedAt: Date.now() };
       }
     }
     saveState();
@@ -251,72 +278,157 @@
     renderAll();
   }
 
-  function completeActiveTask() {
-    const active = getActiveTask();
-    if (!active) return;
-    stopTimer();
-    active.status = 'done';
-    active.completedAt = new Date().toISOString();
+  function completeTaskById(taskId) {
+    const task = state.tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    if (state.activeTimer && state.activeTimer.taskId === taskId) {
+      stopTimer();
+    }
+    task.status = 'done';
+    task.completedAt = new Date().toISOString();
     saveState();
-    showToast('Quest erledigt! Ab in die Done-Liste.');
+    showToast('Task erledigt! Ab in die Done-Liste.');
     renderAll();
   }
 
-  function parkActiveTask() {
-    const active = getActiveTask();
-    if (!active) return;
-    stopTimer();
-    active.status = 'backlog';
-    saveState();
-    renderAll();
+  function formatHM(totalSeconds) {
+    const mins = Math.floor(Math.max(0, totalSeconds) / 60);
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return `${h}h ${String(m).padStart(2, '0')}m`;
   }
 
   // --- Rendering ---
   function renderFocus() {
-    const active = getActiveTask();
-    const activeBox = document.getElementById('focus-active-container');
-    const emptyBox = document.getElementById('focus-empty-container');
-    const timerDisplay = document.getElementById('timer-display');
-    const toggleBtn = document.getElementById('timer-toggle-btn');
+    const today = todayIso();
+    const weekKey = getIsoWeekKey();
 
-    if (!active) {
-      activeBox.classList.add('hidden');
-      emptyBox.classList.remove('hidden');
-      populateGoalSelect('quick-goal-select');
-      return;
+    // Header Datum & Fortschritt
+    const dateTitle = document.getElementById('home-date-title');
+    if (dateTitle) {
+      dateTitle.textContent = new Date().toLocaleDateString('de-DE', {
+        weekday: 'long', day: 'numeric', month: 'long'
+      });
     }
 
-    emptyBox.classList.add('hidden');
-    activeBox.classList.remove('hidden');
+    let todaySecs = getDayLoggedSeconds(today);
+    let weekSecs = state.timeEntries
+      .filter((e) => isSameIsoWeek(e.startedAt, weekKey))
+      .reduce((a, b) => a + (b.durationSeconds || 0), 0);
+    if (state.activeTimer) {
+      const liveSec = Math.max(0, Math.floor((Date.now() - state.activeTimer.startedAt) / 1000));
+      todaySecs += liveSec;
+      weekSecs += liveSec;
+    }
 
-    const goal = getGoal(active.goalId);
-    const area = goal ? getArea(goal.areaId) : null;
+    const totalTargetHours = state.goals.reduce((a, g) => a + (Number(g.weeklyTargetHours) || 0), 0) || 1;
+    const weekPct = Math.min(100, Math.round(((weekSecs / 3600) / totalTargetHours) * 100));
 
-    document.getElementById('focus-area-dot').style.background = area ? area.color : '#6366f1';
-    document.getElementById('focus-area-name').textContent = area ? area.name : 'Ohne Bereich';
-    document.getElementById('focus-goal-name').textContent = goal ? goal.title : 'Kein Ziel';
+    document.getElementById('home-today-time').textContent = `${formatHM(todaySecs)} heute`;
+    document.getElementById('home-week-time').textContent = `${formatHours(weekSecs)} / ${totalTargetHours}h Woche`;
+    document.getElementById('home-week-bar').style.width = `${weekPct}%`;
 
-    if (goal) {
-      const weekHrs = formatHours(getGoalWeekSeconds(goal.id));
-      document.getElementById('focus-goal-progress').textContent = `${weekHrs} / ${goal.weeklyTargetHours}h`;
+    // Active Timer Banner
+    const banner = document.getElementById('active-timer-banner');
+    const bannerDoneBtn = document.getElementById('banner-done-btn');
+    if (state.activeTimer) {
+      const liveSec = Math.max(0, Math.floor((Date.now() - state.activeTimer.startedAt) / 1000));
+      const goal = state.activeTimer.goalId ? getGoal(state.activeTimer.goalId) : null;
+      const area = goal ? getArea(goal.areaId) : null;
+      document.getElementById('banner-dot').style.background = area ? area.color : '#fbbf24';
+      document.getElementById('banner-title').textContent = state.activeTimer.title || (goal ? goal.title : 'Quest');
+      document.getElementById('banner-clock').textContent = formatHMS(liveSec);
+      bannerDoneBtn.classList.toggle('hidden', !state.activeTimer.taskId);
+      banner.classList.remove('hidden');
     } else {
-      document.getElementById('focus-goal-progress').textContent = '';
+      banner.classList.add('hidden');
     }
 
-    document.getElementById('focus-task-title').textContent = active.title;
+    // PRIORITÄT 1: WOCHENZIELE (QUEST WORK)
+    const questsBox = document.getElementById('home-quests-list');
+    if (state.goals.length === 0) {
+      questsBox.innerHTML = `<div class="card"><p class="hint-text">Noch keine Wochenziele angelegt. Klicke oben auf „Ziele verwalten“.</p></div>`;
+    } else {
+      questsBox.innerHTML = state.goals.map((g) => {
+        const area = getArea(g.areaId);
+        const color = area ? area.color : '#6366f1';
+        const secs = getGoalWeekSeconds(g.id, weekKey);
+        const hrs = secs / 3600;
+        const pct = Math.min(100, Math.round((hrs / (g.weeklyTargetHours || 1)) * 100));
+        const isRunning = !!(state.activeTimer && !state.activeTimer.taskId && state.activeTimer.goalId === g.id);
+        const liveSession = isRunning ? formatHMS((Date.now() - state.activeTimer.startedAt) / 1000) : '';
 
-    const isRunning = !!(state.activeTimer && state.activeTimer.taskId === active.id);
-    const totalSec = getTaskLoggedSeconds(active.id);
-    const sessionSec = isRunning
-      ? Math.max(0, Math.floor((Date.now() - state.activeTimer.startedAt) / 1000))
-      : 0;
+        return `
+          <div class="priority-quest-card ${isRunning ? 'is-running' : ''}">
+            <div class="pq-top">
+              <div class="pq-info">
+                <div class="pq-title">${escapeHtml(g.title)}</div>
+                <div class="pq-meta">
+                  <span class="area-dot" style="background:${color}"></span>
+                  <span>${escapeHtml(area ? area.name : 'Ziel')}</span>
+                  <span>•</span>
+                  <span>${hrs.toFixed(1)} / ${g.weeklyTargetHours} h (${pct}%)</span>
+                  ${isRunning ? `<span class="pq-live-time">● ${liveSession}</span>` : ''}
+                </div>
+              </div>
+              <div class="pq-actions">
+                <button type="button" class="btn btn-sm ${isRunning ? 'btn-secondary' : 'btn-primary'}" data-start-goal="${g.id}">
+                  ${isRunning ? '⏸ Pause' : '▶ Start'}
+                </button>
+              </div>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill ${isRunning ? 'gold-fill' : ''}" style="width:${pct}%"></div>
+            </div>
+          </div>`;
+      }).join('');
+    }
 
-    timerDisplay.textContent = formatHMS(isRunning ? sessionSec : totalSec);
-    timerDisplay.classList.toggle('running', isRunning);
-    document.getElementById('focus-task-meta').textContent = `Gesamt auf dieser Quest: ${formatHMS(totalSec)}`;
-    toggleBtn.textContent = isRunning ? 'Pause' : 'Start';
-    toggleBtn.classList.toggle('btn-secondary', isRunning);
-    toggleBtn.classList.toggle('btn-primary', !isRunning);
+    // PRIORITÄT 2: ZUSÄTZLICHE TASKS (OTHER - AUFKLAPPBAR)
+    populateGoalSelect('quick-goal-select');
+    const openTasks = state.tasks
+      .filter((t) => t.status !== 'done')
+      .sort((a, b) => {
+        const aToday = a.scheduledDate === today ? 0 : 1;
+        const bToday = b.scheduledDate === today ? 0 : 1;
+        if (aToday !== bToday) return aToday - bToday;
+        return (a.createdAt || '').localeCompare(b.createdAt || '');
+      });
+
+    document.getElementById('other-tasks-count').textContent = String(openTasks.length);
+    document.getElementById('other-tasks-body').classList.toggle('collapsed', otherTasksCollapsed);
+    document.getElementById('other-tasks-chevron').textContent = otherTasksCollapsed ? '▸' : '▾';
+
+    const otherBox = document.getElementById('home-other-list');
+    if (openTasks.length === 0) {
+      otherBox.innerHTML = `<p class="hint-text">Keine zusätzlichen Tasks offen.</p>`;
+    } else {
+      otherBox.innerHTML = openTasks.map((t) => {
+        const goal = getGoal(t.goalId);
+        const area = goal ? getArea(goal.areaId) : null;
+        const isRunning = !!(state.activeTimer && state.activeTimer.taskId === t.id);
+        const liveSession = isRunning ? formatHMS((Date.now() - state.activeTimer.startedAt) / 1000) : '';
+        return `
+          <div class="priority-quest-card ${isRunning ? 'is-running' : ''}">
+            <div class="pq-top">
+              <div class="pq-info">
+                <div class="pq-title">${escapeHtml(t.title)}</div>
+                <div class="pq-meta">
+                  <span class="area-dot" style="background:${area ? area.color : '#6366f1'}"></span>
+                  <span>${escapeHtml(goal ? goal.title : 'Zusatz')}</span>
+                  ${t.scheduledDate ? `<span>• ${escapeHtml(t.scheduledDate)}</span>` : ''}
+                  ${isRunning ? `<span class="pq-live-time">● ${liveSession}</span>` : ''}
+                </div>
+              </div>
+              <div class="pq-actions">
+                <button type="button" class="btn-micro play" data-home-task-play="${t.id}">${isRunning ? '⏸' : '▶'}</button>
+                <button type="button" class="btn-micro" data-home-task-done="${t.id}" title="Erledigt">✓</button>
+                <button type="button" class="btn-micro" data-home-task-del="${t.id}" title="Löschen">✕</button>
+              </div>
+            </div>
+          </div>`;
+      }).join('');
+    }
   }
 
   function renderDone() {
@@ -371,6 +483,7 @@
             </div>
             <div class="list-item-actions">
               <button class="btn btn-sm btn-secondary" data-reopen-id="${t.id}">Nochmal</button>
+              <button class="btn btn-sm btn-secondary" data-delete-done-id="${t.id}" title="Löschen">✕</button>
             </div>
           </div>`;
       }
@@ -552,7 +665,11 @@
               <span class="area-dot" style="background:${area ? area.color : '#6366f1'}"></span>
               <span>${escapeHtml(g.title)}</span>
             </div>
-            <span class="goal-hours">${hrs.toFixed(1)} / ${g.weeklyTargetHours} h (${pct}%)</span>
+            <div class="goal-row-actions">
+              <span class="goal-hours">${hrs.toFixed(1)} / ${g.weeklyTargetHours} h (${pct}%)</span>
+              <button type="button" class="btn-micro" data-edit-goal-id="${g.id}" title="Stunden-Limit bearbeiten">✎</button>
+              <button type="button" class="btn-micro" data-delete-goal-id="${g.id}" title="Wochenziel löschen">✕</button>
+            </div>
           </div>
           <div class="progress-track">
             <div class="progress-fill" style="width:${pct}%"></div>
@@ -646,29 +763,30 @@
     const END_HOUR = 24;
     const PX_PER_HOUR = 48;
 
-    // Collect Quest sessions (including running timer)
+    // Collect Quest sessions (including running timer & direct goal timers)
     const allQuestSessions = state.timeEntries.map((e) => {
-      const task = state.tasks.find((t) => t.id === e.taskId);
+      const task = e.taskId ? state.tasks.find((t) => t.id === e.taskId) : null;
       const goal = getGoal(e.goalId || (task && task.goalId));
       const area = goal ? getArea(goal.areaId) : null;
       return {
         date: isoToLocalDate(e.startedAt),
         startTime: isoToLocalHHMM(e.startedAt),
         endTime: isoToLocalHHMM(e.endedAt || e.startedAt),
-        title: task ? task.title : 'Quest',
+        title: e.title || (task ? task.title : (goal ? goal.title : 'Quest')),
         color: area ? area.color : '#6366f1'
       };
     });
 
     if (state.activeTimer) {
-      const activeTask = getActiveTask();
-      const goal = activeTask ? getGoal(activeTask.goalId) : null;
+      const activeTask = state.activeTimer.taskId ? state.tasks.find((t) => t.id === state.activeTimer.taskId) : null;
+      const goal = getGoal(state.activeTimer.goalId || (activeTask && activeTask.goalId));
       const area = goal ? getArea(goal.areaId) : null;
+      const label = state.activeTimer.title || (activeTask ? activeTask.title : (goal ? goal.title : 'Aktiv'));
       allQuestSessions.push({
         date: isoToLocalDate(new Date(state.activeTimer.startedAt).toISOString()),
         startTime: isoToLocalHHMM(new Date(state.activeTimer.startedAt).toISOString()),
         endTime: isoToLocalHHMM(new Date().toISOString()),
-        title: activeTask ? `${activeTask.title} (läuft)` : 'Aktiv',
+        title: `${label} (läuft)`,
         color: area ? area.color : '#22d3ee'
       });
     }
@@ -861,20 +979,44 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    document.getElementById('timer-toggle-btn').addEventListener('click', () => {
-      const active = getActiveTask();
-      if (!active) return;
-      if (state.activeTimer && state.activeTimer.taskId === active.id) {
-        stopTimer();
-      } else {
-        startTimerForTask(active.id);
+    // Home / Focus Priority Quests + Collapsible Other Tasks
+    document.getElementById('banner-stop-btn').addEventListener('click', stopTimer);
+    document.getElementById('banner-done-btn').addEventListener('click', () => {
+      if (state.activeTimer && state.activeTimer.taskId) {
+        completeTaskById(state.activeTimer.taskId);
       }
     });
+    document.getElementById('home-manage-goals-btn').addEventListener('click', () => switchTab('goals'));
+    document.getElementById('toggle-other-tasks-btn').addEventListener('click', () => {
+      otherTasksCollapsed = !otherTasksCollapsed;
+      renderFocus();
+    });
 
-    document.getElementById('complete-task-btn').addEventListener('click', completeActiveTask);
-    document.getElementById('park-task-btn').addEventListener('click', parkActiveTask);
-    document.getElementById('switch-task-btn').addEventListener('click', openPickModal);
-    document.getElementById('pick-from-pool-btn').addEventListener('click', openPickModal);
+    document.getElementById('home-quests-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-start-goal]');
+      if (!btn) return;
+      startTimerForGoal(btn.dataset.startGoal);
+    });
+
+    document.getElementById('home-other-list').addEventListener('click', (e) => {
+      const playBtn = e.target.closest('[data-home-task-play]');
+      if (playBtn) {
+        startTimerForTask(playBtn.dataset.homeTaskPlay);
+        return;
+      }
+      const doneBtn = e.target.closest('[data-home-task-done]');
+      if (doneBtn) {
+        completeTaskById(doneBtn.dataset.homeTaskDone);
+        return;
+      }
+      const delBtn = e.target.closest('[data-home-task-del]');
+      if (delBtn) {
+        if (state.activeTimer && state.activeTimer.taskId === delBtn.dataset.homeTaskDel) stopTimer();
+        state.tasks = state.tasks.filter((t) => t.id !== delBtn.dataset.homeTaskDel);
+        saveState();
+        renderAll();
+      }
+    });
 
     document.getElementById('quick-start-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -882,7 +1024,7 @@
       const goalSel = document.getElementById('quick-goal-select');
       const title = input.value.trim();
       if (!title) return;
-      const task = {
+      state.tasks.push({
         id: uid('task'),
         title,
         goalId: goalSel.value || (state.goals[0] && state.goals[0].id) || null,
@@ -890,17 +1032,56 @@
         scheduledDate: todayIso(),
         scheduledTime: '',
         createdAt: new Date().toISOString()
-      };
-      state.tasks.push(task);
+      });
       input.value = '';
-      activateTask(task.id, true);
+      otherTasksCollapsed = false;
+      saveState();
+      renderAll();
     });
 
-    // Done list reopen
+    // Done list reopen & delete
     document.getElementById('done-list-container').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-reopen-id]');
-      if (!btn) return;
-      activateTask(btn.dataset.reopenId, false);
+      const reopenBtn = e.target.closest('[data-reopen-id]');
+      if (reopenBtn) {
+        activateTask(reopenBtn.dataset.reopenId, false);
+        return;
+      }
+      const delBtn = e.target.closest('[data-delete-done-id]');
+      if (delBtn) {
+        state.tasks = state.tasks.filter((t) => t.id !== delBtn.dataset.deleteDoneId);
+        saveState();
+        renderAll();
+      }
+    });
+
+    // Goal edit (weekly limit) & delete
+    document.getElementById('goals-list-container').addEventListener('click', (e) => {
+      const editBtn = e.target.closest('[data-edit-goal-id]');
+      if (editBtn) {
+        const g = getGoal(editBtn.dataset.editGoalId);
+        if (!g) return;
+        const input = prompt(`Neues Wochenziel-Limit (Stunden/Woche) für „${g.title}“:`, String(g.weeklyTargetHours));
+        if (input === null) return;
+        const val = parseFloat(input.replace(',', '.'));
+        if (!Number.isNaN(val) && val > 0) {
+          g.weeklyTargetHours = val;
+          saveState();
+          renderAll();
+          showToast(`Limit auf ${val} h/Woche geändert.`);
+        }
+        return;
+      }
+      const delBtn = e.target.closest('[data-delete-goal-id]');
+      if (delBtn) {
+        const g = getGoal(delBtn.dataset.deleteGoalId);
+        if (!g) return;
+        if (!confirm(`Wochenziel „${g.title}“ wirklich löschen?`)) return;
+        if (state.activeTimer && state.activeTimer.goalId === g.id) stopTimer();
+        state.goals = state.goals.filter((item) => item.id !== g.id);
+        saveState();
+        renderAll();
+        showToast('Wochenziel gelöscht.');
+      }
     });
 
     // Goals & Pool

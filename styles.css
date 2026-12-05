@@ -142,6 +142,227 @@ html, body {
   display: none !important;
 }
 
+/* Home / Priority Quests View */
+.home-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.home-date-title {
+  font-size: clamp(1.35rem, 4vw, 1.75rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.home-week-meter {
+  min-width: 210px;
+  flex: 0 1 260px;
+}
+
+.home-meter-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 0.82rem;
+  margin-bottom: 6px;
+}
+
+.home-meter-top strong {
+  color: var(--text);
+  font-size: 0.92rem;
+}
+
+.home-meter-top span {
+  color: var(--text-muted);
+}
+
+.gold-fill {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+}
+
+.active-timer-banner {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(99, 102, 241, 0.14));
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  border-radius: 16px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.banner-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.banner-label {
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+.banner-title {
+  font-size: 1rem;
+  font-weight: 700;
+  word-break: break-word;
+}
+
+.banner-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.banner-clock {
+  font-variant-numeric: tabular-nums;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #fbbf24;
+  margin-right: 4px;
+}
+
+.quest-section {
+  margin-bottom: 22px;
+}
+
+.quest-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.section-kicker {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.collapse-toggle {
+  background: none;
+  border: none;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.count-pill {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.72rem;
+}
+
+.chevron {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.quest-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.priority-quest-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.priority-quest-card.is-running {
+  border-color: #fbbf24;
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.pq-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pq-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.pq-title {
+  font-size: 1.02rem;
+  font-weight: 700;
+  margin-bottom: 4px;
+  word-break: break-word;
+}
+
+.pq-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.pq-live-time {
+  color: #fbbf24;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.pq-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.other-tasks-body.collapsed {
+  display: none;
+}
+
+.other-add-form {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr auto;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 560px) {
+  .other-add-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+.goal-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* Focus View */
 .focus-card, .focus-empty {
   background: var(--bg-card);

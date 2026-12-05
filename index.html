@@ -35,51 +35,67 @@
 
     <!-- Main Content Views -->
     <main class="main-content">
-      <!-- TAB 1: FOKUS (Nur eine Aufgabe sichtbar) -->
+      <!-- TAB 1: FOKUS / HOME (Priorität: Wochenziele als Quests + einklappbare Zusatz-Tasks) -->
       <section id="view-focus" class="view active">
-        <div id="focus-active-container" class="focus-card hidden">
-          <div class="coherence-pill" id="focus-coherence">
-            <span class="area-dot" id="focus-area-dot"></span>
-            <span id="focus-area-name">Lebensbereich</span>
-            <span class="sep">→</span>
-            <span id="focus-goal-name">Wochenziel</span>
-            <span class="goal-progress-mini" id="focus-goal-progress">0.0 / 5h</span>
+        <div class="home-header">
+          <div>
+            <h1 id="home-date-title" class="home-date-title">Heute</h1>
+            <p class="subtitle">Wochenziele zuerst – immer nur ein aktiver Fokus-Timer.</p>
           </div>
-
-          <h1 id="focus-task-title" class="focus-title">Aufgabe</h1>
-          <p class="focus-meta" id="focus-task-meta">Heute investiert: 00:00:00</p>
-
-          <div class="timer-display" id="timer-display">00:00:00</div>
-
-          <div class="focus-controls">
-            <button id="timer-toggle-btn" class="btn btn-primary btn-xl">
-              Start
-            </button>
-            <button id="complete-task-btn" class="btn btn-success btn-xl">
-              Erledigt
-            </button>
-          </div>
-
-          <div class="focus-secondary">
-            <button id="park-task-btn" class="btn-link">In Pool zurücklegen</button>
-            <button id="switch-task-btn" class="btn-link">Andere Quest wählen</button>
+          <div class="home-week-meter">
+            <div class="home-meter-top">
+              <strong id="home-today-time">0h 00m heute</strong>
+              <span id="home-week-time">0.0 / 0h Woche</span>
+            </div>
+            <div class="progress-track">
+              <div id="home-week-bar" class="progress-fill gold-fill" style="width:0%"></div>
+            </div>
           </div>
         </div>
 
-        <div id="focus-empty-container" class="focus-empty">
-          <div class="empty-badge">Single-Task Fokus</div>
-          <h2>Bereit für deine nächste Quest?</h2>
-          <p>Keine ablenkenden Listen. Wähle genau <strong>eine</strong> Aufgabe aus deinem Pool oder erstelle direkt eine neue.</p>
+        <!-- Aktiv laufender Timer-Banner (nur sichtbar wenn ein Timer läuft) -->
+        <div id="active-timer-banner" class="active-timer-banner hidden">
+          <div class="banner-left">
+            <span class="area-dot" id="banner-dot"></span>
+            <div>
+              <div class="banner-label">AKTIVER FOKUS</div>
+              <div class="banner-title" id="banner-title">Quest</div>
+            </div>
+          </div>
+          <div class="banner-right">
+            <span class="banner-clock" id="banner-clock">00:00:00</span>
+            <button id="banner-stop-btn" class="btn btn-sm btn-secondary">Pause</button>
+            <button id="banner-done-btn" class="btn btn-sm btn-success hidden">Erledigt</button>
+          </div>
+        </div>
 
-          <div class="empty-actions">
-            <button id="pick-from-pool-btn" class="btn btn-primary btn-lg">Aus Pool wählen</button>
+        <!-- PRIORITÄT 1: WOCHENZIELE (QUEST WORK) -->
+        <div class="quest-section">
+          <div class="quest-section-head">
+            <span class="section-kicker">QUEST WORK · WOCHENZIELE (PRIORITÄT)</span>
+            <button id="home-manage-goals-btn" class="btn-link" style="font-size:0.8rem;">Ziele verwalten</button>
+          </div>
+          <div id="home-quests-list" class="quest-cards-list"></div>
+        </div>
+
+        <!-- PRIORITÄT 2: ZUSÄTZLICHE TASKS (OTHER - AUFKLAPPBAR) -->
+        <div class="quest-section">
+          <div class="quest-section-head">
+            <button type="button" id="toggle-other-tasks-btn" class="collapse-toggle">
+              <span class="section-kicker" style="margin:0;">ZUSÄTZLICHE TASKS (OTHER)</span>
+              <span id="other-tasks-count" class="count-pill">0</span>
+              <span id="other-tasks-chevron" class="chevron">▾</span>
+            </button>
           </div>
 
-          <form id="quick-start-form" class="quick-start-form">
-            <input type="text" id="quick-task-input" placeholder="Oder neue Quest direkt starten..." required />
-            <select id="quick-goal-select"></select>
-            <button type="submit" class="btn btn-secondary">Sofort starten</button>
-          </form>
+          <div id="other-tasks-body" class="other-tasks-body">
+            <form id="quick-start-form" class="other-add-form">
+              <input type="text" id="quick-task-input" placeholder="Zusätzliche Task hinzufügen..." required />
+              <select id="quick-goal-select"></select>
+              <button type="submit" class="btn btn-secondary btn-sm">+ Task</button>
+            </form>
+            <div id="home-other-list" class="quest-cards-list"></div>
+          </div>
         </div>
       </section>
 
