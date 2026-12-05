@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Quest Focus</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script defer src="https://alcdn.msauth.net/browser/2.39.0/js/msal-browser.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <img src="./icon.svg" alt="" class="brand-icon" />
+        <span class="brand-title">Quest</span>
+      </div>
+      <div class="top-actions">
+        <button id="sync-status-btn" class="sync-pill" title="Sync-Status / Jetzt synchronisieren">
+          <span class="sync-dot" id="sync-dot"></span>
+          <span id="sync-label">Lokal</span>
+        </button>
+        <button id="open-settings-btn" class="icon-btn" aria-label="Einstellungen" title="Einstellungen &amp; OneDrive">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content Views -->
+    <main class="main-content">
+      <!-- TAB 1: FOKUS (Nur eine Aufgabe sichtbar) -->
+      <section id="view-focus" class="view active">
+        <div id="focus-active-container" class="focus-card hidden">
+          <div class="coherence-pill" id="focus-coherence">
+            <span class="area-dot" id="focus-area-dot"></span>
+            <span id="focus-area-name">Lebensbereich</span>
+            <span class="sep">→</span>
+            <span id="focus-goal-name">Wochenziel</span>
+            <span class="goal-progress-mini" id="focus-goal-progress">0.0 / 5h</span>
+          </div>
+
+          <h1 id="focus-task-title" class="focus-title">Aufgabe</h1>
+          <p class="focus-meta" id="focus-task-meta">Heute investiert: 00:00:00</p>
+
+          <div class="timer-display" id="timer-display">00:00:00</div>
+
+          <div class="focus-controls">
+            <button id="timer-toggle-btn" class="btn btn-primary btn-xl">
+              Start
+            </button>
+            <button id="complete-task-btn" class="btn btn-success btn-xl">
+              Erledigt
+            </button>
+          </div>
+
+          <div class="focus-secondary">
+            <button id="park-task-btn" class="btn-link">In Pool zurücklegen</button>
+            <button id="switch-task-btn" class="btn-link">Andere Quest wählen</button>
+          </div>
+        </div>
+
+        <div id="focus-empty-container" class="focus-empty">
+          <div class="empty-badge">Single-Task Fokus</div>
+          <h2>Bereit für deine nächste Quest?</h2>
+          <p>Keine ablenkenden Listen. Wähle genau <strong>eine</strong> Aufgabe aus deinem Pool oder erstelle direkt eine neue.</p>
+
+          <div class="empty-actions">
+            <button id="pick-from-pool-btn" class="btn btn-primary btn-lg">Aus Pool wählen</button>
+          </div>
+
+          <form id="quick-start-form" class="quick-start-form">
+            <input type="text" id="quick-task-input" placeholder="Oder neue Quest direkt starten..." required />
+            <select id="quick-goal-select"></select>
+            <button type="submit" class="btn btn-secondary">Sofort starten</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- TAB 2: DONE-LISTE -->
+      <section id="view-done" class="view">
+        <div class="section-header">
+          <div>
+            <h2>Done-Liste</h2>
+            <p class="subtitle">Fokus auf geschaffte Arbeit statt offener To-dos.</p>
+          </div>
+          <div class="stat-chips">
+            <div class="stat-chip">
+              <span class="stat-label">Heute</span>
+              <span class="stat-value" id="done-today-hours">0.0 h</span>
+            </div>
+            <div class="stat-chip">
+              <span class="stat-label">Diese Woche</span>
+              <span class="stat-value" id="done-week-hours">0.0 h</span>
+            </div>
+          </div>
+        </div>
+        <div id="done-list-container" class="stack-list"></div>
+      </section>
+
+      <!-- TAB 3: ZIELE & POOL (Vertikale Kohärenz + Input-Ziele) -->
+      <section id="view-goals" class="view">
+        <div class="section-header">
+          <div>
+            <h2>Ziele &amp; Quest-Pool</h2>
+            <p class="subtitle">Vertikale Kohärenz: Lebensbereich → Wochen-Input (Stunden) → Quest</p>
+          </div>
+        </div>
+
+        <!-- Wochen-Input-Ziele -->
+        <div class="card">
+          <div class="card-head">
+            <h3>Wochen-Input-Ziele</h3>
+            <button id="toggle-add-goal-btn" class="btn btn-sm btn-secondary">+ Ziel / Bereich</button>
+          </div>
+
+          <form id="add-goal-form" class="inline-form hidden">
+            <div class="form-grid">
+              <input type="text" id="new-goal-title" placeholder="Wochenziel (z. B. Deep Work, Lernen)" required />
+              <input type="number" id="new-goal-hours" step="0.5" min="0.5" max="100" value="5" placeholder="Std./Woche" required />
+              <select id="new-goal-area"></select>
+            </div>
+            <div class="form-row-area">
+              <input type="text" id="new-area-name" placeholder="Optional: Neuen Lebensbereich anlegen..." />
+              <input type="color" id="new-area-color" value="#6366f1" title="Farbe" />
+              <button type="button" id="add-area-btn" class="btn btn-sm btn-secondary">Bereich +</button>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Wochenziel speichern</button>
+          </form>
+
+          <div id="goals-list-container" class="goals-list"></div>
+        </div>
+
+        <!-- Quest-Pool (Backlog) -->
+        <div class="card">
+          <div class="card-head">
+            <h3>Quest-Pool (Backlog)</h3>
+          </div>
+          <form id="add-pool-task-form" class="inline-form-row">
+            <input type="text" id="pool-task-title" placeholder="Neue Aufgabe in den Pool..." required />
+            <select id="pool-task-goal"></select>
+            <button type="submit" class="btn btn-primary btn-sm">Hinzufügen</button>
+          </form>
+          <div id="pool-list-container" class="stack-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: REFLEXION & TRACKING -->
+      <section id="view-reflect" class="view">
+        <div class="section-header">
+          <div>
+            <h2>Reflexion &amp; Tracking</h2>
+            <p class="subtitle" id="reflect-week-label">Wochenritual &amp; Digitales Gleichgewicht</p>
+          </div>
+        </div>
+
+        <!-- Handy Social-Media & PC Tracking -->
+        <div class="card">
+          <div class="card-head">
+            <h3>Social Media (Handy) &amp; PC-Tracking</h3>
+            <label class="btn btn-sm btn-secondary file-upload-btn">
+              CSV/JSON Import
+              <input type="file" id="tracking-file-input" accept=".csv,.json" hidden />
+            </label>
+          </div>
+          <p class="hint-text">
+            Tipp: Trage abends kurz deine Minuten aus <em>Samsung Digitales Wohlbefinden</em> ein oder importiere einen Export aus <em>StayFree / App Usage / ActivityWatch</em>.
+          </p>
+
+          <form id="social-quick-form" class="social-grid-form">
+            <select id="social-platform-select">
+              <option value="Instagram">Instagram</option>
+              <option value="TikTok">TikTok</option>
+              <option value="YouTube">YouTube</option>
+              <option value="Reddit">Reddit</option>
+              <option value="X / Twitter">X / Twitter</option>
+              <option value="Sonstiges Social Media">Sonstiges</option>
+            </select>
+            <input type="number" id="social-minutes-input" min="1" max="1440" placeholder="Minuten" required />
+            <input type="date" id="social-date-input" />
+            <button type="submit" class="btn btn-primary btn-sm">Speichern</button>
+          </form>
+
+          <div class="tracking-summary-grid" id="tracking-summary-grid"></div>
+        </div>
+
+        <!-- Wochenreflexion -->
+        <div class="card">
+          <div class="card-head">
+            <h3>Ritualisierte Wochenreflexion</h3>
+            <span class="week-badge" id="reflect-week-badge">KW</span>
+          </div>
+          <div id="reflect-goals-recap" class="recap-bars"></div>
+
+          <form id="reflection-form" class="reflection-form">
+            <label>
+              <span>Was lief diese Woche gut?</span>
+              <textarea id="reflect-good" rows="2" placeholder="Erfolge, Fokus-Momente..."></textarea>
+            </label>
+            <label>
+              <span>Was hat Fokus oder Energie gekostet?</span>
+              <textarea id="reflect-drain" rows="2" placeholder="Ablenkungen, Social Media, zu große Aufgaben..."></textarea>
+            </label>
+            <label>
+              <span>Anpassung / Fokus für nächste Woche:</span>
+              <textarea id="reflect-next" rows="2" placeholder="Konkrete Veränderung an Input-Zielen oder Gewohnheiten..."></textarea>
+            </label>
+            <button type="submit" class="btn btn-primary">Reflexion abschließen &amp; speichern</button>
+          </form>
+
+          <div id="past-reflections-container" class="past-reflections"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation (Mobile-First) -->
+    <nav class="bottom-nav" aria-label="Hauptnavigation">
+      <button class="nav-item active" data-tab="focus">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>Fokus</span>
+      </button>
+      <button class="nav-item" data-tab="done">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
+        <span>Done</span>
+      </button>
+      <button class="nav-item" data-tab="goals">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        <span>Ziele &amp; Pool</span>
+      </button>
+      <button class="nav-item" data-tab="reflect">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20V10M18 20V4M6 20v-4"/></svg>
+        <span>Reflexion</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Settings & OneDrive Modal -->
+  <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-backdrop" id="close-settings-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="settings-title">Einstellungen &amp; OneDrive-Sync</h3>
+        <button id="close-settings-btn" class="icon-btn" aria-label="Schließen">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-block">
+          <h4>Microsoft OneDrive Sync (Ordner: /11_QEST_app/data)</h4>
+          <p class="hint-text">
+            Verbinde einmalig deine Microsoft Azure App-ID (Client-ID), um Quest-Daten und PC-Tracking zwischen Windows und Samsung-Handy synchron zu halten.
+          </p>
+          <label class="field-label">
+            <span>Azure Client-ID</span>
+            <input type="text" id="azure-client-id" placeholder="z. B. 12345678-abcd-..." />
+          </label>
+          <label class="field-label">
+            <span>OneDrive Zielordner</span>
+            <input type="text" id="onedrive-folder-path" value="/11_QEST_app/data" />
+          </label>
+          <div class="modal-btn-row">
+            <button id="save-sync-config-btn" class="btn btn-secondary btn-sm">Speichern</button>
+            <button id="ms-login-btn" class="btn btn-primary btn-sm">Mit Microsoft anmelden</button>
+            <button id="ms-logout-btn" class="btn btn-danger btn-sm hidden">Abmelden</button>
+          </div>
+          <p id="ms-account-info" class="hint-text"></p>
+        </div>
+
+        <div class="setting-block">
+          <h4>Datensicherung (JSON)</h4>
+          <div class="modal-btn-row">
+            <button id="export-json-btn" class="btn btn-secondary btn-sm">Backup exportieren</button>
+            <label class="btn btn-secondary btn-sm file-upload-btn">
+              Backup laden
+              <input type="file" id="import-json-input" accept=".json" hidden />
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pool Quick-Pick Modal -->
+  <div id="pick-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="close-pick-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Nächste Quest wählen</h3>
+        <button id="close-pick-btn" class="icon-btn" aria-label="Schließen">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="pick-modal-list" class="stack-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./tracking-parser.js"></script>
+  <script src="./sync-onedrive.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
