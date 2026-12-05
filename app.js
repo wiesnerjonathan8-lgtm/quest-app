@@ -884,7 +884,7 @@
             return `
               <div class="${cardCls}" style="border-left-color:${color}" draggable="true" data-drag-task="${t.id}">
                 <div class="day-task-top">
-                  <div class="day-task-title">${escapeHtml(t.title)}</div>
+                  <div class="day-task-title" data-edit-task-id="${t.id}" style="cursor:pointer;" title="Klicken zum Bearbeiten">${escapeHtml(t.title)}</div>
                   <div class="day-task-badges">
                     ${t.scheduledTime ? `<span class="day-task-time">${escapeHtml(t.scheduledTime)}</span>` : ''}
                     ${t.estimatedMinutes ? `<span class="dur-badge">${t.estimatedMinutes}m</span>` : ''}
@@ -895,6 +895,7 @@
                   <div class="day-task-btns">
                     <button type="button" class="btn-micro play" data-activate-id="${t.id}" title="Sofort im Fokus starten">${t.status === 'active' ? 'Aktiv' : '▶'}</button>
                     <button type="button" class="btn-micro" data-complete-day-task="${t.id}" data-complete-date="${d.iso}" title="Erledigt">✓</button>
+                    <button type="button" class="btn-micro" data-edit-task-id="${t.id}" title="Bearbeiten">✎</button>
                     <button type="button" class="btn-micro" data-order-up="${t.id}" data-order-day="${d.iso}" title="Nach oben">▲</button>
                     <button type="button" class="btn-micro" data-order-down="${t.id}" data-order-day="${d.iso}" title="Nach unten">▼</button>
                     <button type="button" class="btn-micro" data-delete-id="${t.id}" title="Löschen">✕</button>
@@ -983,6 +984,7 @@
               <option value="">Tag...</option>
               ${dayOpts}
             </select>
+            <button class="btn btn-sm btn-secondary" data-edit-task-id="${t.id}" title="Bearbeiten">✎</button>
             <button class="btn btn-sm btn-primary" data-activate-id="${t.id}">▶</button>
             <button class="btn btn-sm btn-secondary" data-delete-id="${t.id}" title="Löschen">✕</button>
           </div>
@@ -1506,13 +1508,16 @@
       renderAll();
     });
 
-    const openTaskModal = (defaultDate = '') => {
+    const openTaskModal = (defaultDate = '', existingTask = null) => {
       populateGoalSelect('pool-task-goal');
-      document.getElementById('pool-task-title').value = '';
-      document.getElementById('pool-task-date').value = defaultDate;
-      document.getElementById('pool-task-time').value = '';
-      document.getElementById('pool-task-duration').value = '';
-      document.getElementById('pool-task-recurrence').value = 'none';
+      document.getElementById('task-modal-title').textContent = existingTask ? 'Quest bearbeiten' : 'Neue Quest planen';
+      document.getElementById('edit-task-id').value = existingTask ? existingTask.id : '';
+      document.getElementById('pool-task-title').value = existingTask ? existingTask.title : '';
+      document.getElementById('pool-task-goal').value = existingTask ? (existingTask.goalId || '') : (state.goals[0] ? state.goals[0].id : '');
+      document.getElementById('pool-task-date').value = existingTask ? (existingTask.scheduledDate || '') : defaultDate;
+      document.getElementById('pool-task-time').value = existingTask ? (existingTask.scheduledTime || '') : '';
+      document.getElementById('pool-task-duration').value = existingTask && existingTask.estimatedMinutes ? String(existingTask.estimatedMinutes) : '';
+      document.getElementById('pool-task-recurrence').value = existingTask ? (existingTask.recurrence || 'none') : 'none';
       document.getElementById('task-modal').classList.remove('hidden');
       setTimeout(() => document.getElementById('pool-task-title').focus(), 40);
     };
@@ -1526,6 +1531,7 @@
 
     document.getElementById('add-pool-task-form').addEventListener('submit', (e) => {
       e.preventDefault();
+      const editId = document.getElementById('edit-task-id').value;
       const title = document.getElementById('pool-task-title').value.trim();
       const goalId = document.getElementById('pool-task-goal').value || null;
       const scheduledDate = document.getElementById('pool-task-date').value || null;
@@ -1535,6 +1541,24 @@
       const recurrence = document.getElementById('pool-task-recurrence').value || 'none';
       if (!title) return;
       const effectiveDate = scheduledDate || (recurrence !== 'none' ? todayIso() : null);
+
+      if (editId) {
+        const existing = state.tasks.find((t) => t.id === editId);
+        if (existing) {
+          existing.title = title;
+          existing.goalId = goalId;
+          existing.scheduledDate = effectiveDate;
+          existing.scheduledTime = scheduledTime;
+          existing.estimatedMinutes = estimatedMinutes;
+          existing.recurrence = recurrence;
+        }
+        closeTaskModal();
+        saveState();
+        renderAll();
+        showToast('Quest aktualisiert.');
+        return;
+      }
+
       state.tasks.push({
         id: uid('task'),
         title,
@@ -1607,6 +1631,12 @@
         state.tasks = state.tasks.filter((t) => t.id !== delId);
         saveState();
         renderAll();
+        return;
+      }
+      const editTaskBtn = e.target.closest('[data-edit-task-id]');
+      if (editTaskBtn) {
+        const t = state.tasks.find((item) => item.id === editTaskBtn.dataset.editTaskId);
+        if (t) openTaskModal(t.scheduledDate || '', t);
         return;
       }
       const upBtn = e.target.closest('[data-order-up]');
