@@ -740,14 +740,16 @@
       const bDone = forDate ? isTaskDoneOnDate(b, forDate) : b.status === 'done';
       if (aDone && !bDone) return 1;
       if (!aDone && bDone) return -1;
-      // Optional scheduledTime ascending
+      // Explicit manual order via ▲/▼ takes priority when set
+      const aHasManual = typeof a.manualOrder === 'number';
+      const bHasManual = typeof b.manualOrder === 'number';
+      if (aHasManual && bHasManual && a.manualOrder !== b.manualOrder) {
+        return a.manualOrder - b.manualOrder;
+      }
+      // Fallback: optional scheduledTime ascending
       const ta = a.scheduledTime || '99:99';
       const tb = b.scheduledTime || '99:99';
       if (ta !== tb) return ta.localeCompare(tb);
-      // Explicit manual order (for mobile ▲ / ▼ sorting)
-      const oa = typeof a.order === 'number' ? a.order : 999999;
-      const ob = typeof b.order === 'number' ? b.order : 999999;
-      if (oa !== ob) return oa - ob;
       return (a.createdAt || '').localeCompare(b.createdAt || '');
     });
   }
@@ -760,11 +762,11 @@
     const idx = dayTasks.findIndex((t) => t.id === taskId);
     const targetIdx = idx + delta;
     if (idx === -1 || targetIdx < 0 || targetIdx >= dayTasks.length) return;
-    // Normalize order values then swap
-    dayTasks.forEach((t, i) => { t.order = i * 10; });
-    const tmp = dayTasks[idx].order;
-    dayTasks[idx].order = dayTasks[targetIdx].order;
-    dayTasks[targetIdx].order = tmp;
+    // Lock current visual order into manualOrder, then swap
+    dayTasks.forEach((t, i) => { t.manualOrder = i * 10; });
+    const tmp = dayTasks[idx].manualOrder;
+    dayTasks[idx].manualOrder = dayTasks[targetIdx].manualOrder;
+    dayTasks[targetIdx].manualOrder = tmp;
     saveState();
     renderAll();
   }
