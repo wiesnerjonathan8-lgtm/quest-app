@@ -1,6 +1,7 @@
 (function () {
   const STORAGE_KEY = 'quest_app_state_v1';
   const SYNC_CONFIG_KEY = 'quest_onedrive_config_v1';
+  const GCAL_CACHE_KEY = 'quest_gcal_cache_v1';
 
   const DEFAULT_DATA = () => ({
     version: 1,
@@ -25,6 +26,9 @@
   let weekOffset = 0;
   let selectedMobileDate = null;
   let draggedTaskId = null;
+  let calWeekOffset = 0;
+  let calMobileDate = null;
+  let calendarEvents = loadCachedCalendarEvents();
 
   // --- Utilities ---
   function uid(prefix) {
@@ -112,6 +116,33 @@
     syncTimeout = setTimeout(() => syncWithOneDrive(true), 700);
   }
 
+  function loadCachedCalendarEvents() {
+    try {
+      return JSON.parse(localStorage.getItem(GCAL_CACHE_KEY) || '[]');
+    } catch {
+      return [];
+    }
+  }
+
+  async function loadCalendarEventsForWeek() {
+    const hint = document.getElementById('cal-sync-hint');
+    if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn()) {
+      if (hint) hint.textContent = 'Google-Login im Zahnrad aktivieren für Kalender-Termine';
+      return;
+    }
+    const days = getWeekDays(calWeekOffset);
+    if (hint) hint.textContent = 'Lade Google Kalender...';
+    try {
+      calendarEvents = await window.QuestCloudSync.fetchCalendarEvents(days[0].iso, days[6].iso);
+      localStorage.setItem(GCAL_CACHE_KEY, JSON.stringify(calendarEvents));
+      if (hint) hint.textContent = `${calendarEvents.length} Google-Termine geladen`;
+      renderCalendar();
+    } catch (err) {
+      console.error('Calendar load error:', err);
+      if (hint) hint.textContent = 'Kalender-Fehler (Calendar API aktivieren & neu anmelden)';
+    }
+  }
+
   async function syncWithOneDrive(pushOnly = false) {
     if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn()) {
       setSyncUi('', 'Lokal');
@@ -127,6 +158,9 @@
       }
       await window.QuestCloudSync.pushState(state);
       setSyncUi('synced', 'Google Drive');
+      if (!pushOnly) {
+        loadCalendarEventsForWeek();
+      }
     } catch (err) {
       console.error('Google Drive Sync Error:', err);
       setSyncUi('error', navigator.onLine ? 'Sync-Fehler' : 'Offline');
@@ -559,9 +593,185 @@
     }).join('');
   }
 
+  function timeStrToMinutes(hhmm) {
+    if (!hhmm || !hhmm.includes(':')) return 0;
+    const [h, m] = hhmm.split(':').map(Number);
+    return (h || 0) * 60 + (m || 0);
+  }
+
+  function isoToLocalHHMM(isoStr) {
+    const d = new Date(isoStr);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function isoToLocalDate(isoStr) {
+    const d = new Date(isoStr);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function renderCalendar() {
+    const gridEl = document.getElementById('cal-grid-container');
+    if (!gridEl) return;
+
+    const today = todayIso();
+    const days = getWeekDays(calWeekOffset);
+    if (!calMobileDate || !days.some((d) => d.iso === calMobileDate)) {
+      calMobileDate = days.some((d) => d.iso === today) ? today : days[0].iso;
+    }
+
+    const weekKey = getIsoWeekKey(days[0].dateObj);
+    const rangeEl = document.getElementById('cal-range-label');
+    if (rangeEl) rangeEl.textContent = `${weekKey} (${days[0].label} – ${days[6].label})`;
+
+    // Mobile day pills
+    const pillsEl = document.getElementById('cal-mobile-pills');
+    if (pillsEl) {
+      pillsEl.innerHTML = days.map((d) => {
+        const cls = [
+          'day-pill',
+          d.iso === today ? 'today' : '',
+          d.iso === calMobileDate ? 'selected' : ''
+        ].filter(Boolean).join(' ');
+        return `
+          <button type="button" class="${cls}" data-cal-day="${d.iso}">
+            <span>${d.shortName}</span>
+            <strong>${d.dayNum}</strong>
+          </button>`;
+      }).join('');
+    }
+
+    const START_HOUR = 6;
+    const END_HOUR = 24;
+    const PX_PER_HOUR = 48;
+
+    // Collect Quest sessions (including running timer)
+    const allQuestSessions = state.timeEntries.map((e) => {
+      const task = state.tasks.find((t) => t.id === e.taskId);
+      const goal = getGoal(e.goalId || (task && task.goalId));
+      const area = goal ? getArea(goal.areaId) : null;
+      return {
+        date: isoToLocalDate(e.startedAt),
+        startTime: isoToLocalHHMM(e.startedAt),
+        endTime: isoToLocalHHMM(e.endedAt || e.startedAt),
+        title: task ? task.title : 'Quest',
+        color: area ? area.color : '#6366f1'
+      };
+    });
+
+    if (state.activeTimer) {
+      const activeTask = getActiveTask();
+      const goal = activeTask ? getGoal(activeTask.goalId) : null;
+      const area = goal ? getArea(goal.areaId) : null;
+      allQuestSessions.push({
+        date: isoToLocalDate(new Date(state.activeTimer.startedAt).toISOString()),
+        startTime: isoToLocalHHMM(new Date(state.activeTimer.startedAt).toISOString()),
+        endTime: isoToLocalHHMM(new Date().toISOString()),
+        title: activeTask ? `${activeTask.title} (läuft)` : 'Aktiv',
+        color: area ? area.color : '#22d3ee'
+      });
+    }
+
+    // Time labels column
+    let hourLabelsHtml = '';
+    for (let h = START_HOUR; h < END_HOUR; h++) {
+      hourLabelsHtml += `<div class="cal-hour-label">${String(h).padStart(2, '0')}:00</div>`;
+    }
+
+    const timeColHtml = `
+      <div class="cal-time-col">
+        <div class="cal-col-header"></div>
+        <div class="cal-allday-row" style="font-size:0.65rem;color:var(--text-muted);text-align:right;padding-right:6px;">Tag</div>
+        <div>${hourLabelsHtml}</div>
+      </div>`;
+
+    const clampBlock = (startMin, endMin) => {
+      const minStart = START_HOUR * 60;
+      const maxEnd = END_HOUR * 60;
+      const s = Math.max(minStart, Math.min(maxEnd - 15, startMin));
+      const e = Math.max(s + 15, Math.min(maxEnd, endMin));
+      const top = ((s - minStart) / 60) * PX_PER_HOUR;
+      const height = Math.max(20, ((e - s) / 60) * PX_PER_HOUR);
+      return { top, height };
+    };
+
+    const dayColsHtml = days.map((d) => {
+      const dayEvents = calendarEvents.filter((ev) => ev.date === d.iso);
+      const allDayEvents = dayEvents.filter((ev) => ev.isAllDay);
+      const timedEvents = dayEvents.filter((ev) => !ev.isAllDay);
+      const dayQuests = allQuestSessions.filter((q) => q.date === d.iso);
+
+      const allDayHtml = allDayEvents.map((ev) =>
+        `<div class="cal-allday-chip" data-edit-event-id="${escapeHtml(ev.id)}" title="${escapeHtml(ev.summary)}">${escapeHtml(ev.summary)}</div>`
+      ).join('');
+
+      const questBlocksHtml = dayQuests.map((q) => {
+        const sMin = timeStrToMinutes(q.startTime);
+        const eMin = Math.max(sMin + 10, timeStrToMinutes(q.endTime));
+        const { top, height } = clampBlock(sMin, eMin);
+        return `
+          <div class="cal-block quest-block" style="top:${top}px;height:${height}px;background:${q.color};" title="${escapeHtml(q.title)} (${q.startTime}–${q.endTime})">
+            <span class="cal-block-time">${q.startTime}–${q.endTime}</span>
+            <span class="cal-block-title">${escapeHtml(q.title)}</span>
+          </div>`;
+      }).join('');
+
+      const gcalBlocksHtml = timedEvents.map((ev) => {
+        const sMin = timeStrToMinutes(ev.startTime);
+        const eMin = Math.max(sMin + 15, timeStrToMinutes(ev.endTime));
+        const { top, height } = clampBlock(sMin, eMin);
+        return `
+          <div class="cal-block gcal-block" data-edit-event-id="${escapeHtml(ev.id)}" style="top:${top}px;height:${height}px;" title="Bearbeiten: ${escapeHtml(ev.summary)}">
+            <span class="cal-block-time">${ev.startTime}–${ev.endTime}</span>
+            <span class="cal-block-title">${escapeHtml(ev.summary)}</span>
+          </div>`;
+      }).join('');
+
+      const colCls = ['cal-day-col', d.iso === calMobileDate ? 'mobile-visible' : ''].filter(Boolean).join(' ');
+      return `
+        <div class="${colCls}">
+          <div class="cal-col-header ${d.iso === today ? 'today' : ''}">
+            <strong>${d.shortName} ${d.label}</strong>
+          </div>
+          <div class="cal-allday-row">${allDayHtml}</div>
+          <div class="cal-day-track">
+            ${questBlocksHtml}
+            ${gcalBlocksHtml}
+          </div>
+        </div>`;
+    }).join('');
+
+    gridEl.innerHTML = timeColHtml + dayColsHtml;
+  }
+
   function renderReflect() {
     const weekKey = getIsoWeekKey();
     document.getElementById('reflect-week-badge').textContent = weekKey;
+
+    // Weekly Bar Chart (Mo-So)
+    const days = getWeekDays(0);
+    const dayHours = days.map((d) => ({ ...d, hrs: getDayLoggedSeconds(d.iso) / 3600 }));
+    const totalWeekHrs = dayHours.reduce((a, b) => a + b.hrs, 0);
+    const maxHrs = Math.max(1, ...dayHours.map((d) => d.hrs));
+
+    const totalBadge = document.getElementById('reflect-total-week-badge');
+    if (totalBadge) totalBadge.textContent = `${totalWeekHrs.toFixed(1)} h`;
+
+    const chartEl = document.getElementById('reflect-week-chart');
+    if (chartEl) {
+      chartEl.innerHTML = dayHours.map((d) => {
+        const pct = Math.round((d.hrs / maxHrs) * 100);
+        return `
+          <div class="bar-col">
+            <span class="bar-val">${d.hrs > 0 ? d.hrs.toFixed(1) : ''}</span>
+            <div class="bar-fill-wrap">
+              <div class="bar-fill" style="height:${pct}%"></div>
+            </div>
+            <span class="bar-day">${d.shortName}</span>
+          </div>`;
+      }).join('');
+    }
 
     // Weekly reflection goals recap
     document.getElementById('reflect-goals-recap').innerHTML = state.goals.map((g) => {
@@ -592,6 +802,7 @@
     renderFocus();
     renderDone();
     renderGoalsAndPool();
+    renderCalendar();
     renderReflect();
   }
 
@@ -603,6 +814,24 @@
     document.querySelectorAll('.view').forEach((v) => {
       v.classList.toggle('active', v.id === `view-${tabName}`);
     });
+    if (tabName === 'calendar') {
+      renderCalendar();
+      loadCalendarEventsForWeek();
+    }
+  }
+
+  function openEventModal(ev = null) {
+    const modal = document.getElementById('event-modal');
+    const delBtn = document.getElementById('delete-event-btn');
+    document.getElementById('event-modal-title').textContent = ev ? 'Termin bearbeiten' : 'Neuer Google-Kalender-Termin';
+    document.getElementById('event-id-input').value = ev ? ev.id : '';
+    document.getElementById('event-summary-input').value = ev ? ev.summary : '';
+    document.getElementById('event-date-input').value = (ev && ev.date) || calMobileDate || todayIso();
+    document.getElementById('event-start-input').value = (ev && ev.startTime) || '10:00';
+    document.getElementById('event-end-input').value = (ev && ev.endTime) || '11:00';
+    document.getElementById('event-desc-input').value = (ev && ev.description) || '';
+    delBtn.classList.toggle('hidden', !ev);
+    modal.classList.remove('hidden');
   }
 
   function openPickModal() {
@@ -837,6 +1066,92 @@
     });
     document.getElementById('close-pick-btn').addEventListener('click', () => document.getElementById('pick-modal').classList.add('hidden'));
     document.getElementById('close-pick-backdrop').addEventListener('click', () => document.getElementById('pick-modal').classList.add('hidden'));
+
+    // Calendar Timeline navigation & Google Event CRUD
+    document.getElementById('cal-prev-btn').addEventListener('click', () => {
+      calWeekOffset -= 1;
+      calMobileDate = null;
+      renderCalendar();
+      loadCalendarEventsForWeek();
+    });
+    document.getElementById('cal-next-btn').addEventListener('click', () => {
+      calWeekOffset += 1;
+      calMobileDate = null;
+      renderCalendar();
+      loadCalendarEventsForWeek();
+    });
+    document.getElementById('cal-today-btn').addEventListener('click', () => {
+      calWeekOffset = 0;
+      calMobileDate = todayIso();
+      renderCalendar();
+      loadCalendarEventsForWeek();
+    });
+    document.getElementById('cal-mobile-pills').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cal-day]');
+      if (!btn) return;
+      calMobileDate = btn.dataset.calDay;
+      renderCalendar();
+    });
+    document.getElementById('cal-new-event-btn').addEventListener('click', () => {
+      if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn()) {
+        showToast('Bitte zuerst im Zahnrad mit Google anmelden.');
+        return;
+      }
+      openEventModal(null);
+    });
+    document.getElementById('cal-grid-container').addEventListener('click', (e) => {
+      const el = e.target.closest('[data-edit-event-id]');
+      if (!el) return;
+      const ev = calendarEvents.find((item) => item.id === el.dataset.editEventId);
+      if (ev) openEventModal(ev);
+    });
+
+    const closeEventModal = () => document.getElementById('event-modal').classList.add('hidden');
+    document.getElementById('close-event-btn').addEventListener('click', closeEventModal);
+    document.getElementById('close-event-backdrop').addEventListener('click', closeEventModal);
+    document.getElementById('cancel-event-btn').addEventListener('click', closeEventModal);
+
+    document.getElementById('event-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn()) {
+        showToast('Bitte zuerst mit Google anmelden.');
+        return;
+      }
+      const eventId = document.getElementById('event-id-input').value;
+      const payload = {
+        summary: document.getElementById('event-summary-input').value.trim(),
+        date: document.getElementById('event-date-input').value,
+        startTime: document.getElementById('event-start-input').value,
+        endTime: document.getElementById('event-end-input').value,
+        description: document.getElementById('event-desc-input').value.trim()
+      };
+      try {
+        if (eventId) {
+          await window.QuestCloudSync.updateCalendarEvent(eventId, payload);
+          showToast('Termin aktualisiert.');
+        } else {
+          await window.QuestCloudSync.createCalendarEvent(payload);
+          showToast('Termin in Google Kalender erstellt.');
+        }
+        closeEventModal();
+        await loadCalendarEventsForWeek();
+      } catch (err) {
+        showToast(err.message || 'Fehler beim Speichern.');
+      }
+    });
+
+    document.getElementById('delete-event-btn').addEventListener('click', async () => {
+      const eventId = document.getElementById('event-id-input').value;
+      if (!eventId || !window.QuestCloudSync) return;
+      try {
+        await window.QuestCloudSync.deleteCalendarEvent(eventId);
+        closeEventModal();
+        showToast('Termin gelöscht.');
+        await loadCalendarEventsForWeek();
+      } catch (err) {
+        showToast(err.message || 'Fehler beim Löschen.');
+      }
+    });
 
     // Reflection Form
     document.getElementById('reflection-form').addEventListener('submit', (e) => {

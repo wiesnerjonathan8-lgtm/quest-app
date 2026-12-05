@@ -173,6 +173,37 @@
         </div>
       </section>
 
+      <!-- TAB 3B: KALENDER (Stunden-Timeline: Google Termine + private Quest-Sessions) -->
+      <section id="view-calendar" class="view view-wide">
+        <div class="section-header">
+          <div>
+            <h2>Kalender-Timeline</h2>
+            <p class="subtitle">Google-Termine (bearbeitbar) &amp; deine privaten Quest-Sessions im Zeitstrahl.</p>
+          </div>
+          <div class="week-nav">
+            <button id="cal-prev-btn" class="btn btn-sm btn-secondary" aria-label="Vorherige Woche">◀</button>
+            <button id="cal-today-btn" class="btn btn-sm btn-secondary">Heute</button>
+            <span id="cal-range-label" class="week-range-label">KW</span>
+            <button id="cal-next-btn" class="btn btn-sm btn-secondary" aria-label="Nächste Woche">▶</button>
+            <button id="cal-new-event-btn" class="btn btn-sm btn-primary">+ Termin</button>
+          </div>
+        </div>
+
+        <div class="cal-legend">
+          <span class="legend-item"><span class="legend-swatch quest-swatch"></span>Getrackte Quests (nur in Quest)</span>
+          <span class="legend-item"><span class="legend-swatch gcal-swatch"></span>Google Kalender (antippen zum Bearbeiten)</span>
+          <span id="cal-sync-hint" class="legend-hint"></span>
+        </div>
+
+        <!-- Mobile Day Pills für Kalender -->
+        <div id="cal-mobile-pills" class="mobile-day-pills"></div>
+
+        <!-- Timeline Grid (06:00 - 24:00) -->
+        <div class="cal-wrapper">
+          <div id="cal-grid-container" class="cal-grid"></div>
+        </div>
+      </section>
+
       <!-- TAB 4: REFLEXION -->
       <section id="view-reflect" class="view">
         <div class="section-header">
@@ -180,6 +211,15 @@
             <h2>Reflexion</h2>
             <p class="subtitle" id="reflect-week-label">Ritualisierter Wochenrückblick &amp; Input-Bilanz</p>
           </div>
+        </div>
+
+        <!-- Wochen-Balkendiagramm (Mo-So) -->
+        <div class="card">
+          <div class="card-head">
+            <h3>Wochen-Aktivität (Mo–So)</h3>
+            <span class="week-badge" id="reflect-total-week-badge">0.0 h</span>
+          </div>
+          <div id="reflect-week-chart" class="week-bar-chart"></div>
         </div>
 
         <!-- Wochenreflexion -->
@@ -211,19 +251,23 @@
       </section>
     </main>
 
-    <!-- Bottom Navigation (Mobile-First) -->
-    <nav class="bottom-nav" aria-label="Hauptnavigation">
+    <!-- Bottom Navigation (Mobile-First, 5 Tabs) -->
+    <nav class="bottom-nav bottom-nav-5" aria-label="Hauptnavigation">
       <button class="nav-item active" data-tab="focus">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg>
         <span>Fokus</span>
       </button>
-      <button class="nav-item" data-tab="done">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
-        <span>Done</span>
-      </button>
       <button class="nav-item" data-tab="goals">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
         <span>Woche</span>
+      </button>
+      <button class="nav-item" data-tab="calendar">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span>Kalender</span>
+      </button>
+      <button class="nav-item" data-tab="done">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
+        <span>Done</span>
       </button>
       <button class="nav-item" data-tab="reflect">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20V10M18 20V4M6 20v-4"/></svg>
@@ -287,6 +331,49 @@
       <div class="modal-body">
         <div id="pick-modal-list" class="stack-list"></div>
       </div>
+    </div>
+  </div>
+
+  <!-- Google Calendar Event Modal -->
+  <div id="event-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="event-modal-title">
+    <div class="modal-backdrop" id="close-event-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="event-modal-title">Google-Kalender-Termin</h3>
+        <button id="close-event-btn" class="icon-btn" aria-label="Schließen">✕</button>
+      </div>
+      <form id="event-form" class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <input type="hidden" id="event-id-input" />
+        <label class="field-label">
+          <span>Titel</span>
+          <input type="text" id="event-summary-input" placeholder="z. B. Meeting, Arzt, Training..." required />
+        </label>
+        <div class="form-grid" style="grid-template-columns:1.2fr 1fr 1fr;">
+          <label class="field-label">
+            <span>Datum</span>
+            <input type="date" id="event-date-input" required />
+          </label>
+          <label class="field-label">
+            <span>Start</span>
+            <input type="time" id="event-start-input" value="10:00" required />
+          </label>
+          <label class="field-label">
+            <span>Ende</span>
+            <input type="time" id="event-end-input" value="11:00" required />
+          </label>
+        </div>
+        <label class="field-label">
+          <span>Notiz (optional)</span>
+          <textarea id="event-desc-input" rows="2" placeholder="Ort, Details..."></textarea>
+        </label>
+        <div class="modal-btn-row" style="justify-content:space-between;">
+          <button type="button" id="delete-event-btn" class="btn btn-danger btn-sm hidden">Löschen</button>
+          <div style="display:flex;gap:8px;margin-left:auto;">
+            <button type="button" id="cancel-event-btn" class="btn btn-secondary btn-sm">Abbrechen</button>
+            <button type="submit" class="btn btn-primary btn-sm">In Google Kalender speichern</button>
+          </div>
+        </div>
+      </form>
     </div>
   </div>
 

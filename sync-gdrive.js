@@ -1,10 +1,11 @@
 /**
- * Google Drive Sync via Google Identity Services (GIS OAuth2) + Google Drive API v3.
- * Liest & schreibt `quest-data.json` direkt im Ordner `11_QEST_app/data` in Google Drive.
+ * Google Drive & Calendar Sync via Google Identity Services (GIS OAuth2).
+ * - Quest-Daten (`quest-data.json`) liegen privat in Google Drive (`11_QEST_app/data`).
+ * - Google-Kalender-Termine werden gelesen & bearbeitet (Quest-Sessions werden NICHT in Google Calendar geschrieben).
  */
 (function (global) {
-  const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
-  const TOKEN_STORAGE_KEY = 'quest_gdrive_token_v1';
+  const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/calendar.events';
+  const TOKEN_STORAGE_KEY = 'quest_gdrive_token_v2';
 
   let tokenClient = null;
   let accessToken = null;
@@ -277,6 +278,101 @@
     await writeJsonFile('quest-data.json', state);
   }
 
+  // --- Google Calendar API v3 (Termine lesen, erstellen, bearbeiten, löschen) ---
+  function localIsoWithOffset(dateStr, timeStr) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const [hh, mm] = (timeStr || '00:00').split(':').map(Number);
+    const dt = new Date(y, m - 1, d, hh, mm, 0);
+    const tzMin = -dt.getTimezoneOffset();
+    const sign = tzMin >= 0 ? '+' : '-';
+    const abs = Math.abs(tzMin);
+    const offH = String(Math.floor(abs / 60)).padStart(2, '0');
+    const offM = String(abs % 60).padStart(2, '0');
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${y}-${pad(m)}-${pad(d)}T${pad(hh)}:${pad(mm)}:00${sign}${offH}:${offM}`;
+  }
+
+  function normalizeCalendarEvent(ev) {
+    const isAllDay = !!(ev.start && ev.start.date && !ev.start.dateTime);
+    let date = '';
+    let startTime = '';
+    let endTime = '';
+    if (isAllDay) {
+      date = ev.start.date;
+    } else if (ev.start && ev.start.dateTime) {
+      const s = new Date(ev.start.dateTime);
+      const e = ev.end && ev.end.dateTime ? new Date(ev.end.dateTime) : new Date(s.getTime() + 3600000);
+      const pad = (n) => String(n).padStart(2, '0');
+      date = `${s.getFullYear()}-${pad(s.getMonth() + 1)}-${pad(s.getDate())}`;
+      startTime = `${pad(s.getHours())}:${pad(s.getMinutes())}`;
+      endTime = `${pad(e.getHours())}:${pad(e.getMinutes())}`;
+    }
+    return {
+      id: ev.id,
+      summary: ev.summary || '(Ohne Titel)',
+      description: ev.description || '',
+      date,
+      startTime,
+      endTime,
+      isAllDay
+    };
+  }
+
+  async function fetchCalendarEvents(weekStartIso, weekEndIso) {
+    if (!isSignedIn()) return [];
+    const timeMin = localIsoWithOffset(weekStartIso, '00:00');
+    const timeMax = localIsoWithOffset(weekEndIso, '23:59');
+    const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}&singleEvents=true&orderBy=startTime&maxResults=250`;
+    const res = await driveFetch(url);
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Calendar API (${res.status}): ${errText.slice(0, 120)}`);
+    }
+    const data = await res.json();
+    return (data.items || [])
+      .filter((ev) => ev.status !== 'cancelled')
+      .map(normalizeCalendarEvent);
+  }
+
+  async function createCalendarEvent({ summary, date, startTime, endTime, description = '' }) {
+    const body = {
+      summary: summary || 'Neuer Termin',
+      description,
+      start: { dateTime: localIsoWithOffset(date, startTime) },
+      end: { dateTime: localIsoWithOffset(date, endTime) }
+    };
+    const res = await driveFetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) throw new Error(`Termin anlegen fehlgeschlagen (${res.status})`);
+    return normalizeCalendarEvent(await res.json());
+  }
+
+  async function updateCalendarEvent(eventId, { summary, date, startTime, endTime, description = '' }) {
+    const body = {
+      summary: summary || 'Termin',
+      description,
+      start: { dateTime: localIsoWithOffset(date, startTime) },
+      end: { dateTime: localIsoWithOffset(date, endTime) }
+    };
+    const res = await driveFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) throw new Error(`Termin speichern fehlgeschlagen (${res.status})`);
+    return normalizeCalendarEvent(await res.json());
+  }
+
+  async function deleteCalendarEvent(eventId) {
+    const res = await driveFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`, {
+      method: 'DELETE'
+    });
+    if (!res.ok && res.status !== 204) throw new Error(`Termin löschen fehlgeschlagen (${res.status})`);
+  }
+
   global.QuestCloudSync = {
     init,
     isSignedIn,
@@ -284,6 +380,10 @@
     signOut,
     pullAll,
     pushState,
-    mergeStates
+    mergeStates,
+    fetchCalendarEvents,
+    createCalendarEvent,
+    updateCalendarEvent,
+    deleteCalendarEvent
   };
 })(typeof window !== 'undefined' ? window : globalThis);

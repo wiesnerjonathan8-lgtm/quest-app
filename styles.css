@@ -635,6 +635,236 @@ input:focus, select:focus, textarea:focus {
   z-index: 30;
 }
 
+.bottom-nav.bottom-nav-5 {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+/* Calendar Timeline View */
+.cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.quest-swatch {
+  background: var(--primary);
+}
+
+.gcal-swatch {
+  background: rgba(56, 189, 248, 0.18);
+  border: 1.5px solid #38bdf8;
+}
+
+.legend-hint {
+  margin-left: auto;
+  color: var(--accent);
+}
+
+.cal-wrapper {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow-x: auto;
+  padding: 10px;
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: 48px repeat(7, minmax(135px, 1fr));
+  min-width: 990px;
+}
+
+.cal-time-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.cal-col-header {
+  height: 44px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  font-size: 0.82rem;
+}
+
+.cal-col-header.today {
+  color: var(--accent);
+}
+
+.cal-allday-row {
+  min-height: 26px;
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cal-allday-chip {
+  font-size: 0.7rem;
+  background: rgba(56, 189, 248, 0.16);
+  border-left: 3px solid #38bdf8;
+  border-radius: 5px;
+  padding: 2px 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.cal-hour-label {
+  height: 48px;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  text-align: right;
+  padding-right: 8px;
+  transform: translateY(-6px);
+}
+
+.cal-day-col {
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+}
+
+.cal-day-track {
+  position: relative;
+  height: 864px; /* 18 hours (06:00 - 24:00) * 48px */
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 47px,
+    rgba(37, 46, 66, 0.55) 47px,
+    rgba(37, 46, 66, 0.55) 48px
+  );
+}
+
+.cal-block {
+  position: absolute;
+  border-radius: 8px;
+  padding: 3px 6px;
+  font-size: 0.74rem;
+  overflow: hidden;
+  line-height: 1.25;
+  z-index: 2;
+}
+
+.cal-block.quest-block {
+  left: 3px;
+  width: calc(52% - 4px);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.cal-block.gcal-block {
+  right: 3px;
+  width: calc(48% - 4px);
+  background: rgba(14, 165, 233, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.75);
+  border-left-width: 3px;
+  color: #e0f2fe;
+  cursor: pointer;
+}
+
+.cal-block.gcal-block:hover {
+  background: rgba(14, 165, 233, 0.3);
+}
+
+.cal-block-time {
+  font-size: 0.66rem;
+  opacity: 0.85;
+  display: block;
+}
+
+.cal-block-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+
+/* Weekly Review Bar Chart */
+.week-bar-chart {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+  align-items: end;
+  height: 130px;
+  padding-top: 10px;
+}
+
+.bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.bar-val {
+  font-size: 0.7rem;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.bar-fill-wrap {
+  width: 100%;
+  max-width: 36px;
+  height: 80px;
+  background: var(--bg-input);
+  border-radius: 8px;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.bar-fill {
+  width: 100%;
+  background: linear-gradient(180deg, var(--accent), var(--primary));
+  border-radius: 8px 8px 0 0;
+  min-height: 2px;
+  transition: height 0.25s ease;
+}
+
+.bar-day {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+@media (max-width: 720px) {
+  .cal-grid {
+    grid-template-columns: 44px 1fr;
+    min-width: 0;
+  }
+  .cal-day-col {
+    display: none;
+  }
+  .cal-day-col.mobile-visible {
+    display: flex;
+  }
+}
+
 /* Weekly Board (Mo-So) */
 .week-nav {
   display: flex;
