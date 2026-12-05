@@ -1071,6 +1071,30 @@ input:focus, select:focus, textarea:focus {
   border: 1.5px solid #38bdf8;
 }
 
+.health-swatch {
+  background: rgba(16, 185, 129, 0.24);
+  border: 1.5px solid #10b981;
+}
+
+.cal-sleep-pill {
+  font-size: 0.68rem;
+  color: #a5b4fc;
+  background: rgba(99, 102, 241, 0.16);
+  border-radius: 5px;
+  padding: 2px 5px;
+  white-space: nowrap;
+}
+
+.cal-block.health-block {
+  left: 3px;
+  width: calc(52% - 4px);
+  background: rgba(16, 185, 129, 0.22);
+  border: 1px solid rgba(16, 185, 129, 0.8);
+  border-left-width: 3px;
+  color: #d1fae5;
+  z-index: 1;
+}
+
 .legend-hint {
   margin-left: auto;
   color: var(--accent);

@@ -10,6 +10,8 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="stylesheet" href="./styles.css" />
   <script async defer src="https://accounts.google.com/gsi/client"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -161,8 +163,9 @@
         </div>
 
         <div class="cal-legend">
-          <span class="legend-item"><span class="legend-swatch quest-swatch"></span>Getrackte Quests (nur in Quest)</span>
-          <span class="legend-item"><span class="legend-swatch gcal-swatch"></span>Google Kalender (antippen zum Bearbeiten)</span>
+          <span class="legend-item"><span class="legend-swatch quest-swatch"></span>Getrackte Quests</span>
+          <span class="legend-item"><span class="legend-swatch gcal-swatch"></span>Google Kalender</span>
+          <span class="legend-item"><span class="legend-swatch health-swatch"></span>Samsung Health (Training &amp; 🌙 Schlaf)</span>
           <span id="cal-sync-hint" class="legend-hint"></span>
         </div>
 
@@ -182,6 +185,15 @@
             <h2>Reflexion</h2>
             <p class="subtitle" id="reflect-week-label">Ritualisierter Wochenrückblick &amp; Input-Bilanz</p>
           </div>
+        </div>
+
+        <!-- Samsung Health (Schlaf & Training) -->
+        <div class="card" id="reflect-health-card">
+          <div class="card-head">
+            <h3>Samsung Health (Schlaf &amp; Training)</h3>
+            <span class="week-badge" id="reflect-health-status">Health Connect</span>
+          </div>
+          <div id="reflect-health-grid" class="tracking-summary-grid"></div>
         </div>
 
         <!-- Wochen-Balkendiagramm (Mo-So) -->
@@ -486,6 +498,7 @@
 
   <div id="toast" class="toast hidden"></div>
 
+  <script src="./health-connect.js"></script>
   <script src="./sync-gdrive.js"></script>
   <script src="./app.js"></script>
 </body>

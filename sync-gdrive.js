@@ -397,6 +397,22 @@
     if (!res.ok && res.status !== 204) throw new Error(`Termin löschen fehlgeschlagen (${res.status})`);
   }
 
+  async function fetchHealthConnectZip() {
+    if (!isSignedIn()) return null;
+    const folderId = await getTargetFolderId();
+    const q = `name contains 'Health Connect' and '${folderId}' in parents and trashed=false`;
+    const listRes = await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc&pageSize=3`);
+    if (!listRes.ok) return null;
+    const listing = await listRes.json();
+    const file = (listing.files || []).find((f) => f.name.toLowerCase().endsWith('.zip'));
+    if (!file) return null;
+
+    const dlRes = await driveFetch(`https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`);
+    if (!dlRes.ok) return null;
+    const buffer = await dlRes.arrayBuffer();
+    return { buffer, modifiedTime: file.modifiedTime, name: file.name };
+  }
+
   global.QuestCloudSync = {
     init,
     isSignedIn,
@@ -409,6 +425,7 @@
     fetchCalendarEvents,
     createCalendarEvent,
     updateCalendarEvent,
-    deleteCalendarEvent
+    deleteCalendarEvent,
+    fetchHealthConnectZip
   };
 })(typeof window !== 'undefined' ? window : globalThis);

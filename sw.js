@@ -1,9 +1,10 @@
-const CACHE_NAME = 'quest-app-v12';
+const CACHE_NAME = 'quest-app-v13';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './health-connect.js',
   './sync-gdrive.js',
   './manifest.json',
   './icon.svg'

@@ -2,6 +2,7 @@
   const STORAGE_KEY = 'quest_app_state_v1';
   const SYNC_CONFIG_KEY = 'quest_onedrive_config_v1';
   const GCAL_CACHE_KEY = 'quest_gcal_cache_v1';
+  const HEALTH_CACHE_KEY = 'quest_health_cache_v1';
 
   const DEFAULT_DATA = () => ({
     version: 1,
@@ -35,6 +36,7 @@
   let calZoomIdx = 1; // 48px = 100%
   let calMobileDate = null;
   let calendarEvents = loadCachedCalendarEvents();
+  let healthData = loadCachedHealthData();
   let otherTasksCollapsed = true;
   let draggedSessionId = null;
 
@@ -132,6 +134,32 @@
     }
   }
 
+  function loadCachedHealthData() {
+    try {
+      return JSON.parse(localStorage.getItem(HEALTH_CACHE_KEY) || '{"sleep":[],"workouts":[]}');
+    } catch {
+      return { sleep: [], workouts: [] };
+    }
+  }
+
+  async function loadHealthConnectData() {
+    if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn() || !window.QuestHealthConnect) return;
+    try {
+      const zipInfo = await window.QuestCloudSync.fetchHealthConnectZip();
+      if (!zipInfo || !zipInfo.buffer) return;
+      if (healthData.modifiedTime && healthData.modifiedTime === zipInfo.modifiedTime && (healthData.sleep.length || healthData.workouts.length)) {
+        return;
+      }
+      const parsed = await window.QuestHealthConnect.parseHealthConnectZip(zipInfo.buffer);
+      healthData = { ...parsed, modifiedTime: zipInfo.modifiedTime };
+      localStorage.setItem(HEALTH_CACHE_KEY, JSON.stringify(healthData));
+      renderCalendar();
+      renderReflect();
+    } catch (err) {
+      console.warn('Health Connect sync skipped:', err);
+    }
+  }
+
   async function loadCalendarEventsForWeek() {
     const hint = document.getElementById('cal-sync-hint');
     if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn()) {
@@ -168,6 +196,7 @@
       setSyncUi('synced', 'Google Drive');
       if (!pushOnly) {
         loadCalendarEventsForWeek();
+        loadHealthConnectData();
       }
     } catch (err) {
       console.error('Google Drive Sync Error:', err);
@@ -1100,10 +1129,29 @@
       const allDayEvents = dayEvents.filter((ev) => ev.isAllDay);
       const timedEvents = dayEvents.filter((ev) => !ev.isAllDay);
       const dayQuests = allQuestSessions.filter((q) => q.date === d.iso);
+      const daySleep = (healthData.sleep || []).filter((s) => s.date === d.iso);
+      const dayWorkouts = (healthData.workouts || []).filter((w) => w.date === d.iso);
 
-      const allDayHtml = allDayEvents.map((ev) =>
+      const sleepPillsHtml = daySleep.map((s) => {
+        const h = Math.floor(s.durationMinutes / 60);
+        const m = s.durationMinutes % 60;
+        return `<div class="cal-sleep-pill" title="Schlaf ${s.startTime}–${s.endTime}">🌙 ${h}h ${String(m).padStart(2, '0')}m</div>`;
+      }).join('');
+
+      const allDayHtml = sleepPillsHtml + allDayEvents.map((ev) =>
         `<div class="cal-allday-chip" data-edit-event-id="${escapeHtml(ev.id)}" title="${escapeHtml(ev.summary)}">${escapeHtml(ev.summary)}</div>`
       ).join('');
+
+      const workoutBlocksHtml = dayWorkouts.map((w) => {
+        const sMin = timeStrToMinutes(w.startTime);
+        const eMin = Math.max(sMin + 15, timeStrToMinutes(w.endTime));
+        const { top, height } = clampBlock(sMin, eMin);
+        return `
+          <div class="cal-block health-block" style="top:${top}px;height:${height}px;" title="Samsung Health: ${escapeHtml(w.title)} (${w.startTime}–${w.endTime}, ${w.durationMinutes} Min.)">
+            <span class="cal-block-time">🏋️ ${w.startTime}–${w.endTime}</span>
+            <span class="cal-block-title">${escapeHtml(w.title)}</span>
+          </div>`;
+      }).join('');
 
       const questBlocksHtml = dayQuests.map((q) => {
         const sMin = timeStrToMinutes(q.startTime);
@@ -1138,6 +1186,7 @@
           </div>
           <div class="cal-allday-row">${allDayHtml}</div>
           <div class="cal-day-track" data-cal-drop-date="${d.iso}">
+            ${workoutBlocksHtml}
             ${questBlocksHtml}
             ${gcalBlocksHtml}
           </div>
@@ -1150,6 +1199,50 @@
   function renderReflect() {
     const weekKey = getIsoWeekKey();
     document.getElementById('reflect-week-badge').textContent = weekKey;
+
+    // Samsung Health Summary
+    const healthGrid = document.getElementById('reflect-health-grid');
+    if (healthGrid) {
+      const sleeps = healthData.sleep || [];
+      const workouts = healthData.workouts || [];
+      const lastSleep = sleeps[0];
+      const avgSleepMin = sleeps.length
+        ? Math.round(sleeps.slice(0, 7).reduce((a, b) => a + b.durationMinutes, 0) / Math.min(7, sleeps.length))
+        : 0;
+      const weekWorkouts = workouts.filter((w) => isSameIsoWeek(w.date, weekKey));
+      const weekWorkMin = weekWorkouts.reduce((a, b) => a + b.durationMinutes, 0);
+      const lastWorkout = workouts[0];
+
+      const fmtMin = (m) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+      const statusEl = document.getElementById('reflect-health-status');
+      if (statusEl) {
+        statusEl.textContent = (sleeps.length || workouts.length)
+          ? `${workouts.length} Workouts · ${sleeps.length} Nächte`
+          : 'Warte auf Health Connect.zip';
+      }
+
+      healthGrid.innerHTML = `
+        <div class="track-box">
+          <div class="track-box-label">🌙 Letzter Schlaf</div>
+          <div class="track-box-value">${lastSleep ? fmtMin(lastSleep.durationMinutes) : '—'}</div>
+          <div class="track-box-sub">${lastSleep ? `${lastSleep.date} (${lastSleep.startTime}–${lastSleep.endTime})` : 'Noch keine Schlafdaten'}</div>
+        </div>
+        <div class="track-box">
+          <div class="track-box-label">🌙 Ø Schlaf (letzte 7)</div>
+          <div class="track-box-value">${avgSleepMin ? fmtMin(avgSleepMin) : '—'}</div>
+          <div class="track-box-sub">Aus Samsung Health</div>
+        </div>
+        <div class="track-box">
+          <div class="track-box-label">🏋️ Training (Woche)</div>
+          <div class="track-box-value">${weekWorkouts.length}x (${fmtMin(weekWorkMin)})</div>
+          <div class="track-box-sub">Gesamt in ${weekKey}</div>
+        </div>
+        <div class="track-box">
+          <div class="track-box-label">🏋️ Letztes Workout</div>
+          <div class="track-box-value">${lastWorkout ? escapeHtml(lastWorkout.title) : '—'}</div>
+          <div class="track-box-sub">${lastWorkout ? `${lastWorkout.date} · ${lastWorkout.durationMinutes} Min.` : 'Noch keine Workouts'}</div>
+        </div>`;
+    }
 
     // Weekly Bar Chart (Mo-So)
     const days = getWeekDays(0);
