@@ -178,7 +178,14 @@
   }
 
   function getArea(areaId) {
-    return state.areas.find((a) => a.id === areaId) || null;
+    return (state.areas || []).find((a) => a.id === areaId) || null;
+  }
+
+  function getGoalColor(goal) {
+    if (!goal) return '#6366f1';
+    if (goal.color) return goal.color;
+    const area = goal.areaId ? getArea(goal.areaId) : null;
+    return area ? area.color : '#6366f1';
   }
 
   function getTaskLoggedSeconds(taskId) {
@@ -334,8 +341,7 @@
     if (state.activeTimer) {
       const liveSec = Math.max(0, Math.floor((Date.now() - state.activeTimer.startedAt) / 1000));
       const goal = state.activeTimer.goalId ? getGoal(state.activeTimer.goalId) : null;
-      const area = goal ? getArea(goal.areaId) : null;
-      document.getElementById('banner-dot').style.background = area ? area.color : '#fbbf24';
+      document.getElementById('banner-dot').style.background = goal ? getGoalColor(goal) : '#fbbf24';
       document.getElementById('banner-title').textContent = state.activeTimer.title || (goal ? goal.title : 'Quest');
       document.getElementById('banner-clock').textContent = formatHMS(liveSec);
       bannerDoneBtn.classList.toggle('hidden', !state.activeTimer.taskId);
@@ -350,8 +356,7 @@
       questsBox.innerHTML = `<div class="card"><p class="hint-text">Noch keine Wochenziele angelegt. Klicke oben auf „Ziele verwalten“.</p></div>`;
     } else {
       questsBox.innerHTML = state.goals.map((g) => {
-        const area = getArea(g.areaId);
-        const color = area ? area.color : '#6366f1';
+        const color = getGoalColor(g);
         const secs = getGoalWeekSeconds(g.id, weekKey);
         const hrs = secs / 3600;
         const pct = Math.min(100, Math.round((hrs / (g.weeklyTargetHours || 1)) * 100));
@@ -365,9 +370,7 @@
                 <div class="pq-title">${escapeHtml(g.title)}</div>
                 <div class="pq-meta">
                   <span class="area-dot" style="background:${color}"></span>
-                  <span>${escapeHtml(area ? area.name : 'Ziel')}</span>
-                  <span>•</span>
-                  <span>${hrs.toFixed(1)} / ${g.weeklyTargetHours} h (${pct}%)</span>
+                  <span>${hrs.toFixed(1)} / ${g.weeklyTargetHours} h diese Woche (${pct}%)</span>
                   ${isRunning ? `<span class="pq-live-time">● ${liveSession}</span>` : ''}
                 </div>
               </div>
@@ -405,7 +408,7 @@
     } else {
       otherBox.innerHTML = openTasks.map((t) => {
         const goal = getGoal(t.goalId);
-        const area = goal ? getArea(goal.areaId) : null;
+        const color = getGoalColor(goal);
         const isRunning = !!(state.activeTimer && state.activeTimer.taskId === t.id);
         const liveSession = isRunning ? formatHMS((Date.now() - state.activeTimer.startedAt) / 1000) : '';
         return `
@@ -414,7 +417,7 @@
               <div class="pq-info">
                 <div class="pq-title">${escapeHtml(t.title)}</div>
                 <div class="pq-meta">
-                  <span class="area-dot" style="background:${area ? area.color : '#6366f1'}"></span>
+                  <span class="area-dot" style="background:${color}"></span>
                   <span>${escapeHtml(goal ? goal.title : 'Zusatz')}</span>
                   ${t.scheduledDate ? `<span>• ${escapeHtml(t.scheduledDate)}</span>` : ''}
                   ${isRunning ? `<span class="pq-live-time">● ${liveSession}</span>` : ''}
@@ -494,10 +497,12 @@
   function populateGoalSelect(selectId) {
     const sel = document.getElementById(selectId);
     if (!sel) return;
-    sel.innerHTML = state.goals.map((g) => {
-      const area = getArea(g.areaId);
-      return `<option value="${g.id}">${escapeHtml(area ? area.name + ' → ' : '')}${escapeHtml(g.title)}</option>`;
-    }).join('');
+    const prev = sel.value;
+    const opts = state.goals.map((g) => `<option value="${g.id}">${escapeHtml(g.title)}</option>`).join('');
+    sel.innerHTML = opts + `<option value="">Ohne Wochenziel</option>`;
+    if (prev && Array.from(sel.options).some((o) => o.value === prev)) {
+      sel.value = prev;
+    }
   }
 
   function populateAreaSelect(selectId) {
@@ -605,8 +610,7 @@
         ? `<p class="hint-text" style="font-size:0.75rem;margin:4px 0;">Keine Quests</p>`
         : dayTasks.map((t) => {
             const goal = getGoal(t.goalId);
-            const area = goal ? getArea(goal.areaId) : null;
-            const color = area ? area.color : '#6366f1';
+            const color = getGoalColor(goal);
             const cardCls = [
               'day-task-card',
               t.status === 'active' ? 'is-active' : '',
@@ -647,14 +651,13 @@
   }
 
   function renderGoalsAndPool() {
-    populateAreaSelect('new-goal-area');
     populateGoalSelect('pool-task-goal');
     renderWeekBoard();
 
     const weekKey = getIsoWeekKey();
     const goalsBox = document.getElementById('goals-list-container');
     goalsBox.innerHTML = state.goals.map((g) => {
-      const area = getArea(g.areaId);
+      const color = getGoalColor(g);
       const secs = getGoalWeekSeconds(g.id, weekKey);
       const hrs = secs / 3600;
       const pct = Math.min(100, Math.round((hrs / (g.weeklyTargetHours || 1)) * 100));
@@ -662,7 +665,7 @@
         <div class="goal-row">
           <div class="goal-row-top">
             <div class="goal-title-wrap">
-              <span class="area-dot" style="background:${area ? area.color : '#6366f1'}"></span>
+              <span class="area-dot" style="background:${color}"></span>
               <span>${escapeHtml(g.title)}</span>
             </div>
             <div class="goal-row-actions">
@@ -767,27 +770,25 @@
     const allQuestSessions = state.timeEntries.map((e) => {
       const task = e.taskId ? state.tasks.find((t) => t.id === e.taskId) : null;
       const goal = getGoal(e.goalId || (task && task.goalId));
-      const area = goal ? getArea(goal.areaId) : null;
       return {
         date: isoToLocalDate(e.startedAt),
         startTime: isoToLocalHHMM(e.startedAt),
         endTime: isoToLocalHHMM(e.endedAt || e.startedAt),
         title: e.title || (task ? task.title : (goal ? goal.title : 'Quest')),
-        color: area ? area.color : '#6366f1'
+        color: getGoalColor(goal)
       };
     });
 
     if (state.activeTimer) {
       const activeTask = state.activeTimer.taskId ? state.tasks.find((t) => t.id === state.activeTimer.taskId) : null;
       const goal = getGoal(state.activeTimer.goalId || (activeTask && activeTask.goalId));
-      const area = goal ? getArea(goal.areaId) : null;
       const label = state.activeTimer.title || (activeTask ? activeTask.title : (goal ? goal.title : 'Aktiv'));
       allQuestSessions.push({
         date: isoToLocalDate(new Date(state.activeTimer.startedAt).toISOString()),
         startTime: isoToLocalHHMM(new Date(state.activeTimer.startedAt).toISOString()),
         endTime: isoToLocalHHMM(new Date().toISOString()),
         title: `${label} (läuft)`,
-        color: area ? area.color : '#22d3ee'
+        color: goal ? getGoalColor(goal) : '#22d3ee'
       });
     }
 
@@ -1089,27 +1090,13 @@
       document.getElementById('add-goal-form').classList.toggle('hidden');
     });
 
-    document.getElementById('add-area-btn').addEventListener('click', () => {
-      const nameInput = document.getElementById('new-area-name');
-      const colorInput = document.getElementById('new-area-color');
-      const name = nameInput.value.trim();
-      if (!name) return;
-      const area = { id: uid('area'), name, color: colorInput.value || '#6366f1' };
-      state.areas.push(area);
-      nameInput.value = '';
-      saveState();
-      renderGoalsAndPool();
-      document.getElementById('new-goal-area').value = area.id;
-      showToast('Lebensbereich angelegt.');
-    });
-
     document.getElementById('add-goal-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const title = document.getElementById('new-goal-title').value.trim();
       const hours = parseFloat(document.getElementById('new-goal-hours').value) || 5;
-      const areaId = document.getElementById('new-goal-area').value;
+      const color = document.getElementById('new-goal-color').value || '#6366f1';
       if (!title) return;
-      state.goals.push({ id: uid('goal'), areaId, title, weeklyTargetHours: hours });
+      state.goals.push({ id: uid('goal'), title, weeklyTargetHours: hours, color });
       document.getElementById('new-goal-title').value = '';
       document.getElementById('add-goal-form').classList.add('hidden');
       saveState();

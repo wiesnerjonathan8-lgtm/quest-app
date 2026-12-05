@@ -172,15 +172,19 @@
           </div>
 
           <form id="add-goal-form" class="inline-form hidden">
-            <div class="form-grid">
-              <input type="text" id="new-goal-title" placeholder="Wochenziel (z. B. Deep Work, Lernen)" required />
-              <input type="number" id="new-goal-hours" step="0.5" min="0.5" max="100" value="5" placeholder="Std./Woche" required />
-              <select id="new-goal-area"></select>
-            </div>
-            <div class="form-row-area">
-              <input type="text" id="new-area-name" placeholder="Optional: Neuen Lebensbereich anlegen..." />
-              <input type="color" id="new-area-color" value="#6366f1" title="Farbe" />
-              <button type="button" id="add-area-btn" class="btn btn-sm btn-secondary">Bereich +</button>
+            <div class="goal-create-grid">
+              <label class="field-label">
+                <span>Wochenziel (Name)</span>
+                <input type="text" id="new-goal-title" placeholder="z. B. Trading, Trainieren, Essen" required />
+              </label>
+              <label class="field-label">
+                <span>Ziel (Stunden / Woche)</span>
+                <input type="number" id="new-goal-hours" step="0.5" min="0.5" max="100" value="5" required />
+              </label>
+              <label class="field-label">
+                <span>Farbe</span>
+                <input type="color" id="new-goal-color" value="#6366f1" title="Farbe des Wochenziels" style="height:40px;padding:4px;" />
+              </label>
             </div>
             <button type="submit" class="btn btn-primary btn-sm">Wochenziel speichern</button>
           </form>
