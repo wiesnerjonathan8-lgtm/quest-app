@@ -106,28 +106,28 @@
   }
 
   function scheduleCloudPush() {
-    if (!window.QuestOneDrive || !window.QuestOneDrive.isSignedIn()) return;
+    if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn()) return;
     clearTimeout(syncTimeout);
     syncTimeout = setTimeout(() => syncWithOneDrive(true), 700);
   }
 
   async function syncWithOneDrive(pushOnly = false) {
-    if (!window.QuestOneDrive || !window.QuestOneDrive.isSignedIn()) {
+    if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn()) {
       setSyncUi('', 'Lokal');
       return;
     }
     setSyncUi('syncing', 'Synct...');
     try {
-      const remoteResult = await window.QuestOneDrive.pullAll(state);
+      const remoteResult = await window.QuestCloudSync.pullAll(state);
       if (!pushOnly && remoteResult.mergedState) {
         state = remoteResult.mergedState;
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
         renderAll();
       }
-      await window.QuestOneDrive.pushState(state);
-      setSyncUi('synced', 'OneDrive');
+      await window.QuestCloudSync.pushState(state);
+      setSyncUi('synced', 'Google Drive');
     } catch (err) {
-      console.error('OneDrive Sync Error:', err);
+      console.error('Google Drive Sync Error:', err);
       setSyncUi('error', navigator.onLine ? 'Sync-Fehler' : 'Offline');
     }
   }
@@ -706,7 +706,7 @@
     document.getElementById('open-settings-btn').addEventListener('click', () => {
       const cfg = loadSyncConfig();
       document.getElementById('azure-client-id').value = cfg.clientId || '';
-      document.getElementById('onedrive-folder-path').value = cfg.folderPath || '/11_QEST_app/data';
+      document.getElementById('onedrive-folder-path').value = cfg.folderPath || '11_QEST_app/data';
       settingsModal.classList.remove('hidden');
     });
     document.getElementById('close-settings-btn').addEventListener('click', () => settingsModal.classList.add('hidden'));
@@ -715,29 +715,29 @@
     document.getElementById('save-sync-config-btn').addEventListener('click', async () => {
       const cfg = {
         clientId: document.getElementById('azure-client-id').value.trim(),
-        folderPath: document.getElementById('onedrive-folder-path').value.trim() || '/11_QEST_app/data'
+        folderPath: document.getElementById('onedrive-folder-path').value.trim() || '11_QEST_app/data'
       };
       localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(cfg));
-      if (window.QuestOneDrive) {
-        await window.QuestOneDrive.init(cfg);
+      if (window.QuestCloudSync) {
+        await window.QuestCloudSync.init(cfg);
       }
       showToast('Sync-Einstellungen gespeichert.');
     });
 
     document.getElementById('ms-login-btn').addEventListener('click', async () => {
-      if (!window.QuestOneDrive) return;
+      if (!window.QuestCloudSync) return;
       try {
-        await window.QuestOneDrive.signIn();
+        await window.QuestCloudSync.signIn();
         await syncWithOneDrive(false);
-        showToast('Mit Microsoft OneDrive verbunden.');
+        showToast('Mit Google Drive verbunden.');
       } catch (err) {
         showToast(err.message || 'Anmeldung fehlgeschlagen.');
       }
     });
 
     document.getElementById('ms-logout-btn').addEventListener('click', async () => {
-      if (!window.QuestOneDrive) return;
-      await window.QuestOneDrive.signOut();
+      if (!window.QuestCloudSync) return;
+      await window.QuestCloudSync.signOut();
       setSyncUi('', 'Lokal');
       showToast('Abgemeldet.');
     });
@@ -795,9 +795,9 @@
     }
 
     const cfg = loadSyncConfig();
-    if (window.QuestOneDrive && cfg.clientId) {
-      await window.QuestOneDrive.init(cfg);
-      if (window.QuestOneDrive.isSignedIn()) {
+    if (window.QuestCloudSync && cfg.clientId) {
+      await window.QuestCloudSync.init(cfg);
+      if (window.QuestCloudSync.isSignedIn()) {
         syncWithOneDrive(false);
       }
     }

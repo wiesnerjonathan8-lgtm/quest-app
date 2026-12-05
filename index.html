@@ -9,7 +9,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="stylesheet" href="./styles.css" />
-  <script defer src="https://alcdn.msauth.net/browser/2.39.0/js/msal-browser.min.js"></script>
+  <script async defer src="https://accounts.google.com/gsi/client"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -245,26 +245,26 @@
     <div class="modal-backdrop" id="close-settings-backdrop"></div>
     <div class="modal-card">
       <div class="modal-head">
-        <h3 id="settings-title">Einstellungen &amp; OneDrive-Sync</h3>
+        <h3 id="settings-title">Einstellungen &amp; Google-Drive-Sync</h3>
         <button id="close-settings-btn" class="icon-btn" aria-label="Schließen">✕</button>
       </div>
       <div class="modal-body">
         <div class="setting-block">
-          <h4>Microsoft OneDrive Sync (Ordner: /11_QEST_app/data)</h4>
+          <h4>Google Drive Sync (Ordner: 11_QEST_app/data)</h4>
           <p class="hint-text">
-            Verbinde einmalig deine Microsoft Azure App-ID (Client-ID), um Quest-Daten und PC-Tracking zwischen Windows und Samsung-Handy synchron zu halten.
+            Verbinde einmalig deine Google OAuth Client-ID, um Quest-Daten und PC-Tracking privat in deinem eigenen Google Drive synchron zu halten.
           </p>
           <label class="field-label">
-            <span>Azure Client-ID</span>
-            <input type="text" id="azure-client-id" placeholder="z. B. 12345678-abcd-..." />
+            <span>Google OAuth Client-ID</span>
+            <input type="text" id="azure-client-id" placeholder="z. B. 123456789-abc....apps.googleusercontent.com" />
           </label>
           <label class="field-label">
-            <span>OneDrive Zielordner</span>
-            <input type="text" id="onedrive-folder-path" value="/11_QEST_app/data" />
+            <span>Google Drive Zielordner</span>
+            <input type="text" id="onedrive-folder-path" value="11_QEST_app/data" />
           </label>
           <div class="modal-btn-row">
             <button id="save-sync-config-btn" class="btn btn-secondary btn-sm">Speichern</button>
-            <button id="ms-login-btn" class="btn btn-primary btn-sm">Mit Microsoft anmelden</button>
+            <button id="ms-login-btn" class="btn btn-primary btn-sm">Mit Google anmelden</button>
             <button id="ms-logout-btn" class="btn btn-danger btn-sm hidden">Abmelden</button>
           </div>
           <p id="ms-account-info" class="hint-text"></p>
@@ -301,7 +301,7 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="./tracking-parser.js"></script>
-  <script src="./sync-onedrive.js"></script>
+  <script src="./sync-gdrive.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
