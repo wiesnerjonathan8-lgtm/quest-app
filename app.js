@@ -22,6 +22,9 @@
   let state = loadState();
   let timerInterval = null;
   let syncTimeout = null;
+  let weekOffset = 0;
+  let selectedMobileDate = null;
+  let draggedTaskId = null;
 
   // --- Utilities ---
   function uid(prefix) {
@@ -356,9 +359,150 @@
     sel.innerHTML = state.areas.map((a) => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('');
   }
 
+  function getWeekDays(offsetWeeks = 0) {
+    const now = new Date();
+    const dayOfWeek = now.getDay() || 7; // Mon=1 .. Sun=7
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (dayOfWeek - 1) + offsetWeeks * 7);
+    const names = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+      const off = d.getTimezoneOffset() * 60000;
+      const iso = new Date(d.getTime() - off).toISOString().slice(0, 10);
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      days.push({ iso, shortName: names[i], dayNum: dd, label: `${dd}.${mm}.`, dateObj: d });
+    }
+    return days;
+  }
+
+  function getDayLoggedSeconds(isoDate) {
+    return state.timeEntries
+      .filter((e) => (e.startedAt || '').slice(0, 10) === isoDate)
+      .reduce((acc, e) => acc + (e.durationSeconds || 0), 0);
+  }
+
+  function sortDayTasks(tasks) {
+    return [...tasks].sort((a, b) => {
+      // Done tasks at bottom
+      if (a.status === 'done' && b.status !== 'done') return 1;
+      if (a.status !== 'done' && b.status === 'done') return -1;
+      // Optional scheduledTime ascending
+      const ta = a.scheduledTime || '99:99';
+      const tb = b.scheduledTime || '99:99';
+      if (ta !== tb) return ta.localeCompare(tb);
+      return (a.createdAt || '').localeCompare(b.createdAt || '');
+    });
+  }
+
+  function renderWeekBoard() {
+    const today = todayIso();
+    const days = getWeekDays(weekOffset);
+    if (!selectedMobileDate || !days.some((d) => d.iso === selectedMobileDate)) {
+      selectedMobileDate = days.some((d) => d.iso === today) ? today : days[0].iso;
+    }
+
+    const weekKey = getIsoWeekKey(days[0].dateObj);
+    const rangeLabel = document.getElementById('week-range-label');
+    if (rangeLabel) {
+      rangeLabel.textContent = `${weekKey} (${days[0].label} – ${days[6].label})`;
+    }
+
+    const dateInput = document.getElementById('pool-task-date');
+    if (dateInput && !dateInput.value) {
+      dateInput.value = selectedMobileDate;
+    }
+
+    // Mobile day pills
+    const pillsEl = document.getElementById('mobile-day-pills');
+    if (pillsEl) {
+      pillsEl.innerHTML = days.map((d) => {
+        const hasTasks = state.tasks.some((t) => t.scheduledDate === d.iso && t.status !== 'done');
+        const cls = [
+          'day-pill',
+          d.iso === today ? 'today' : '',
+          d.iso === selectedMobileDate ? 'selected' : ''
+        ].filter(Boolean).join(' ');
+        return `
+          <button type="button" class="${cls}" data-select-day="${d.iso}">
+            <span>${d.shortName}</span>
+            <strong>${d.dayNum}</strong>
+            ${hasTasks ? '<span class="day-pill-dot"></span>' : '<span style="height:7px"></span>'}
+          </button>`;
+      }).join('');
+    }
+
+    // Day move options HTML
+    const moveOptions = (currentIso) => {
+      let opts = `<option value="">Pool</option>`;
+      for (const d of days) {
+        opts += `<option value="${d.iso}" ${d.iso === currentIso ? 'selected' : ''}>${d.shortName} ${d.dayNum}.</option>`;
+      }
+      return opts;
+    };
+
+    // 7-day columns
+    const boardEl = document.getElementById('week-board-container');
+    if (!boardEl) return;
+
+    boardEl.innerHTML = days.map((d) => {
+      const dayTasks = sortDayTasks(state.tasks.filter((t) => t.scheduledDate === d.iso));
+      const daySecs = getDayLoggedSeconds(d.iso);
+      const colCls = [
+        'day-col',
+        d.iso === today ? 'today' : '',
+        d.iso === selectedMobileDate ? 'mobile-visible' : ''
+      ].filter(Boolean).join(' ');
+
+      const tasksHtml = dayTasks.length === 0
+        ? `<p class="hint-text" style="font-size:0.75rem;margin:4px 0;">Keine Quests</p>`
+        : dayTasks.map((t) => {
+            const goal = getGoal(t.goalId);
+            const area = goal ? getArea(goal.areaId) : null;
+            const color = area ? area.color : '#6366f1';
+            const cardCls = [
+              'day-task-card',
+              t.status === 'active' ? 'is-active' : '',
+              t.status === 'done' ? 'is-done' : ''
+            ].filter(Boolean).join(' ');
+
+            return `
+              <div class="${cardCls}" style="border-left-color:${color}" draggable="true" data-drag-task="${t.id}">
+                <div class="day-task-top">
+                  <div class="day-task-title">${escapeHtml(t.title)}</div>
+                  ${t.scheduledTime ? `<span class="day-task-time">${escapeHtml(t.scheduledTime)}</span>` : ''}
+                </div>
+                <div class="day-task-actions">
+                  <div class="day-task-btns">
+                    <button type="button" class="btn-micro play" data-activate-id="${t.id}" title="Sofort im Fokus starten">${t.status === 'active' ? 'Aktiv' : '▶'}</button>
+                    <button type="button" class="btn-micro" data-delete-id="${t.id}" title="Löschen">✕</button>
+                  </div>
+                  <select class="day-move-select" data-move-task="${t.id}" title="Auf anderen Tag schieben">
+                    ${moveOptions(d.iso)}
+                  </select>
+                </div>
+              </div>`;
+          }).join('');
+
+      return `
+        <div class="${colCls}" data-drop-date="${d.iso}">
+          <div class="day-col-head">
+            <div>
+              <span class="day-col-name">${d.shortName}</span>
+              <span class="day-col-date">${d.label}</span>
+            </div>
+            ${daySecs > 0 ? `<span class="day-col-hours">${formatHours(daySecs)}h</span>` : ''}
+          </div>
+          <div class="day-tasks">${tasksHtml}</div>
+          <button type="button" class="day-quick-add" data-quick-day="${d.iso}">+ Quest</button>
+        </div>`;
+    }).join('');
+  }
+
   function renderGoalsAndPool() {
     populateAreaSelect('new-goal-area');
     populateGoalSelect('pool-task-goal');
+    renderWeekBoard();
 
     const weekKey = getIsoWeekKey();
     const goalsBox = document.getElementById('goals-list-container');
@@ -382,10 +526,12 @@
         </div>`;
     }).join('');
 
-    const poolTasks = state.tasks.filter((t) => t.status === 'backlog');
+    const days = getWeekDays(weekOffset);
+    const dayOpts = days.map((d) => `<option value="${d.iso}">${d.shortName} ${d.dayNum}.</option>`).join('');
+    const poolTasks = state.tasks.filter((t) => t.status === 'backlog' && !t.scheduledDate);
     const poolBox = document.getElementById('pool-list-container');
     if (poolTasks.length === 0) {
-      poolBox.innerHTML = `<p class="hint-text">Dein Quest-Pool ist leer. Füge oben eine neue Aufgabe hinzu.</p>`;
+      poolBox.innerHTML = `<p class="hint-text">Alle offenen Aufgaben sind bereits auf Wochentage verteilt.</p>`;
       return;
     }
 
@@ -393,7 +539,7 @@
       const goal = getGoal(t.goalId);
       const area = goal ? getArea(goal.areaId) : null;
       return `
-        <div class="list-item">
+        <div class="list-item" draggable="true" data-drag-task="${t.id}">
           <div class="list-item-main">
             <div class="list-item-title">${escapeHtml(t.title)}</div>
             <div class="list-item-sub">
@@ -402,7 +548,11 @@
             </div>
           </div>
           <div class="list-item-actions">
-            <button class="btn btn-sm btn-primary" data-activate-id="${t.id}">Fokus</button>
+            <select class="day-move-select" data-move-task="${t.id}" title="Wochentag zuweisen">
+              <option value="">Tag...</option>
+              ${dayOpts}
+            </select>
+            <button class="btn btn-sm btn-primary" data-activate-id="${t.id}">▶</button>
             <button class="btn btn-sm btn-secondary" data-delete-id="${t.id}" title="Löschen">✕</button>
           </div>
         </div>`;
@@ -508,6 +658,8 @@
         title,
         goalId: goalSel.value || (state.goals[0] && state.goals[0].id) || null,
         status: 'backlog',
+        scheduledDate: todayIso(),
+        scheduledTime: '',
         createdAt: new Date().toISOString()
       };
       state.tasks.push(task);
@@ -559,20 +711,53 @@
       e.preventDefault();
       const title = document.getElementById('pool-task-title').value.trim();
       const goalId = document.getElementById('pool-task-goal').value;
+      const scheduledDate = document.getElementById('pool-task-date').value || null;
+      const scheduledTime = document.getElementById('pool-task-time').value || '';
       if (!title) return;
       state.tasks.push({
         id: uid('task'),
         title,
         goalId,
         status: 'backlog',
+        scheduledDate,
+        scheduledTime,
         createdAt: new Date().toISOString()
       });
       document.getElementById('pool-task-title').value = '';
+      document.getElementById('pool-task-time').value = '';
       saveState();
       renderGoalsAndPool();
     });
 
-    document.getElementById('pool-list-container').addEventListener('click', (e) => {
+    // Week navigation
+    document.getElementById('week-prev-btn').addEventListener('click', () => {
+      weekOffset -= 1;
+      selectedMobileDate = null;
+      renderGoalsAndPool();
+    });
+    document.getElementById('week-next-btn').addEventListener('click', () => {
+      weekOffset += 1;
+      selectedMobileDate = null;
+      renderGoalsAndPool();
+    });
+    document.getElementById('week-today-btn').addEventListener('click', () => {
+      weekOffset = 0;
+      selectedMobileDate = todayIso();
+      renderGoalsAndPool();
+    });
+
+    // Mobile day pills
+    document.getElementById('mobile-day-pills').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-select-day]');
+      if (!btn) return;
+      selectedMobileDate = btn.dataset.selectDay;
+      document.getElementById('pool-task-date').value = selectedMobileDate;
+      renderWeekBoard();
+    });
+
+    // Shared click/change/drag delegation for Weekly Board + Pool
+    const goalsSection = document.getElementById('view-goals');
+    goalsSection.addEventListener('click', (e) => {
       const actBtn = e.target.closest('[data-activate-id]');
       if (actBtn) {
         activateTask(actBtn.dataset.activateId, true);
@@ -583,7 +768,64 @@
         state.tasks = state.tasks.filter((t) => t.id !== delBtn.dataset.deleteId);
         saveState();
         renderGoalsAndPool();
+        return;
       }
+      const quickDayBtn = e.target.closest('[data-quick-day]');
+      if (quickDayBtn) {
+        const dayIso = quickDayBtn.dataset.quickDay;
+        const dateEl = document.getElementById('pool-task-date');
+        const titleEl = document.getElementById('pool-task-title');
+        dateEl.value = dayIso;
+        titleEl.focus();
+        titleEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+
+    goalsSection.addEventListener('change', (e) => {
+      const moveSel = e.target.closest('[data-move-task]');
+      if (!moveSel) return;
+      const task = state.tasks.find((t) => t.id === moveSel.dataset.moveTask);
+      if (task) {
+        task.scheduledDate = moveSel.value || null;
+        saveState();
+        renderGoalsAndPool();
+      }
+    });
+
+    goalsSection.addEventListener('dragstart', (e) => {
+      const card = e.target.closest('[data-drag-task]');
+      if (!card) return;
+      draggedTaskId = card.dataset.dragTask;
+      if (e.dataTransfer) {
+        e.dataTransfer.setData('text/plain', draggedTaskId);
+        e.dataTransfer.effectAllowed = 'move';
+      }
+    });
+
+    goalsSection.addEventListener('dragover', (e) => {
+      const col = e.target.closest('[data-drop-date], #unscheduled-pool-card');
+      if (!col || !draggedTaskId) return;
+      e.preventDefault();
+      col.classList.add('drag-over');
+    });
+
+    goalsSection.addEventListener('dragleave', (e) => {
+      const col = e.target.closest('[data-drop-date], #unscheduled-pool-card');
+      if (col) col.classList.remove('drag-over');
+    });
+
+    goalsSection.addEventListener('drop', (e) => {
+      const col = e.target.closest('[data-drop-date], #unscheduled-pool-card');
+      if (!col || !draggedTaskId) return;
+      e.preventDefault();
+      col.classList.remove('drag-over');
+      const task = state.tasks.find((t) => t.id === draggedTaskId);
+      if (task) {
+        task.scheduledDate = col.dataset.dropDate || null;
+        saveState();
+        renderGoalsAndPool();
+      }
+      draggedTaskId = null;
     });
 
     // Pick Modal

@@ -104,17 +104,52 @@
         <div id="done-list-container" class="stack-list"></div>
       </section>
 
-      <!-- TAB 3: ZIELE & POOL (Vertikale Kohärenz + Input-Ziele) -->
-      <section id="view-goals" class="view">
+      <!-- TAB 3: WOCHE & ZIELE (Wochenboard Mo-So + Input-Ziele) -->
+      <section id="view-goals" class="view view-wide">
         <div class="section-header">
           <div>
-            <h2>Ziele &amp; Quest-Pool</h2>
-            <p class="subtitle">Vertikale Kohärenz: Lebensbereich → Wochen-Input (Stunden) → Quest</p>
+            <h2>Wochenboard &amp; Ziele</h2>
+            <p class="subtitle">Plane deine Woche (Mo–So) und starte jede Quest mit 1 Klick.</p>
+          </div>
+          <div class="week-nav">
+            <button id="week-prev-btn" class="btn btn-sm btn-secondary" aria-label="Vorherige Woche">◀</button>
+            <button id="week-today-btn" class="btn btn-sm btn-secondary">Heute</button>
+            <span id="week-range-label" class="week-range-label">KW</span>
+            <button id="week-next-btn" class="btn btn-sm btn-secondary" aria-label="Nächste Woche">▶</button>
           </div>
         </div>
 
+        <!-- Mobile Day Picker (Mo-So Pills) -->
+        <div id="mobile-day-pills" class="mobile-day-pills"></div>
+
+        <!-- 7-Day Weekly Board -->
+        <div id="week-board-container" class="week-board"></div>
+
+        <!-- Quick-Add Task Bar (mit Tag & optionaler Uhrzeit) -->
+        <div class="card compact-card">
+          <div class="card-head">
+            <h3>Neue Quest planen</h3>
+          </div>
+          <form id="add-pool-task-form" class="task-plan-form">
+            <input type="text" id="pool-task-title" placeholder="Aufgabe..." required />
+            <select id="pool-task-goal"></select>
+            <input type="date" id="pool-task-date" title="Wochentag (leer = Pool)" />
+            <input type="time" id="pool-task-time" title="Optionale Uhrzeit" />
+            <button type="submit" class="btn btn-primary btn-sm">+ Hinzufügen</button>
+          </form>
+        </div>
+
+        <!-- Ungeplanter Pool -->
+        <div class="card compact-card" id="unscheduled-pool-card">
+          <div class="card-head">
+            <h3>Ohne Tag (Pool)</h3>
+            <span class="hint-text" style="margin:0">Ziehe Aufgaben in einen Wochentag oder starte direkt</span>
+          </div>
+          <div id="pool-list-container" class="stack-list"></div>
+        </div>
+
         <!-- Wochen-Input-Ziele -->
-        <div class="card">
+        <div class="card compact-card">
           <div class="card-head">
             <h3>Wochen-Input-Ziele</h3>
             <button id="toggle-add-goal-btn" class="btn btn-sm btn-secondary">+ Ziel / Bereich</button>
@@ -135,19 +170,6 @@
           </form>
 
           <div id="goals-list-container" class="goals-list"></div>
-        </div>
-
-        <!-- Quest-Pool (Backlog) -->
-        <div class="card">
-          <div class="card-head">
-            <h3>Quest-Pool (Backlog)</h3>
-          </div>
-          <form id="add-pool-task-form" class="inline-form-row">
-            <input type="text" id="pool-task-title" placeholder="Neue Aufgabe in den Pool..." required />
-            <select id="pool-task-goal"></select>
-            <button type="submit" class="btn btn-primary btn-sm">Hinzufügen</button>
-          </form>
-          <div id="pool-list-container" class="stack-list"></div>
         </div>
       </section>
 
@@ -200,8 +222,8 @@
         <span>Done</span>
       </button>
       <button class="nav-item" data-tab="goals">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
-        <span>Ziele &amp; Pool</span>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+        <span>Woche</span>
       </button>
       <button class="nav-item" data-tab="reflect">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20V10M18 20V4M6 20v-4"/></svg>

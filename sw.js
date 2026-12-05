@@ -1,4 +1,4 @@
-const CACHE_NAME = 'quest-app-v3';
+const CACHE_NAME = 'quest-app-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -27,25 +27,20 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  // Never intercept Microsoft Graph / Auth API requests
   if (url.origin !== self.location.origin) {
     return;
   }
 
+  // Network-First: updates appear immediately when online, instant cache fallback when offline
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) {
-        // Stale-while-revalidate for local assets
-        fetch(event.request)
-          .then((res) => {
-            if (res && res.ok) {
-              caches.open(CACHE_NAME).then((c) => c.put(event.request, res.clone()));
-            }
-          })
-          .catch(() => {});
-        return cached;
-      }
-      return fetch(event.request);
-    })
+    fetch(event.request)
+      .then((res) => {
+        if (res && res.ok) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request))
   );
 });
