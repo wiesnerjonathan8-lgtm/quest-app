@@ -121,6 +121,28 @@ html, body {
   cursor: pointer;
 }
 
+.voice-btn.listening {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: var(--danger);
+  color: #fca5a5;
+  animation: pulse 0.9s infinite;
+}
+
+.day-task-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.dur-badge {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  background: rgba(148, 163, 184, 0.14);
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+
 /* Main Content */
 .main-content {
   flex: 1;

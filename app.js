@@ -414,23 +414,25 @@
       state.tasks.filter((t) => taskAppearsOnDate(t, today) && !isTaskDoneOnDate(t, today))
     );
 
-    // 1. Scheduled task with time closest / currently active
+    // 1. Scheduled task with time closest / currently active (uses estimatedMinutes if set)
     const timed = todaysOpen.filter((t) => t.scheduledTime);
     if (timed.length > 0) {
-      const currentOrNext = timed.find((t) => timeStrToMinutes(t.scheduledTime) + 45 >= nowMin) || timed[0];
+      const currentOrNext = timed.find((t) => timeStrToMinutes(t.scheduledTime) + (Number(t.estimatedMinutes) || 45) >= nowMin) || timed[0];
+      const durTxt = currentOrNext.estimatedMinutes ? ` · ${currentOrNext.estimatedMinutes} Min.` : '';
       return {
         kind: 'task',
         task: currentOrNext,
-        badge: `Jetzt dran · ${currentOrNext.scheduledTime} Uhr`
+        badge: `Jetzt dran · ${currentOrNext.scheduledTime} Uhr${durTxt}`
       };
     }
 
     // 2. Any open task planned for today (incl. recurring)
     if (todaysOpen.length > 0) {
+      const durTxt = todaysOpen[0].estimatedMinutes ? ` · ${todaysOpen[0].estimatedMinutes} Min.` : '';
       return {
         kind: 'task',
         task: todaysOpen[0],
-        badge: todaysOpen[0].recurrence && todaysOpen[0].recurrence !== 'none' ? 'Heute wiederkehrend' : 'Heute im Planer'
+        badge: (todaysOpen[0].recurrence && todaysOpen[0].recurrence !== 'none' ? 'Heute wiederkehrend' : 'Heute im Planer') + durTxt
       };
     }
 
@@ -732,17 +734,39 @@
       .reduce((acc, e) => acc + (e.durationSeconds || 0), 0);
   }
 
-  function sortDayTasks(tasks) {
+  function sortDayTasks(tasks, forDate = null) {
     return [...tasks].sort((a, b) => {
-      // Done tasks at bottom
-      if (a.status === 'done' && b.status !== 'done') return 1;
-      if (a.status !== 'done' && b.status === 'done') return -1;
+      const aDone = forDate ? isTaskDoneOnDate(a, forDate) : a.status === 'done';
+      const bDone = forDate ? isTaskDoneOnDate(b, forDate) : b.status === 'done';
+      if (aDone && !bDone) return 1;
+      if (!aDone && bDone) return -1;
       // Optional scheduledTime ascending
       const ta = a.scheduledTime || '99:99';
       const tb = b.scheduledTime || '99:99';
       if (ta !== tb) return ta.localeCompare(tb);
+      // Explicit manual order (for mobile ▲ / ▼ sorting)
+      const oa = typeof a.order === 'number' ? a.order : 999999;
+      const ob = typeof b.order === 'number' ? b.order : 999999;
+      if (oa !== ob) return oa - ob;
       return (a.createdAt || '').localeCompare(b.createdAt || '');
     });
+  }
+
+  function moveTaskOrder(taskId, dayIso, delta) {
+    const dayTasks = sortDayTasks(
+      state.tasks.filter((t) => taskAppearsOnDate(t, dayIso) && !isTaskDoneOnDate(t, dayIso)),
+      dayIso
+    );
+    const idx = dayTasks.findIndex((t) => t.id === taskId);
+    const targetIdx = idx + delta;
+    if (idx === -1 || targetIdx < 0 || targetIdx >= dayTasks.length) return;
+    // Normalize order values then swap
+    dayTasks.forEach((t, i) => { t.order = i * 10; });
+    const tmp = dayTasks[idx].order;
+    dayTasks[idx].order = dayTasks[targetIdx].order;
+    dayTasks[targetIdx].order = tmp;
+    saveState();
+    renderAll();
   }
 
   function renderWeekBoard() {
@@ -767,7 +791,7 @@
     const pillsEl = document.getElementById('mobile-day-pills');
     if (pillsEl) {
       pillsEl.innerHTML = days.map((d) => {
-        const hasTasks = state.tasks.some((t) => t.scheduledDate === d.iso && t.status !== 'done');
+        const hasTasks = state.tasks.some((t) => taskAppearsOnDate(t, d.iso) && !isTaskDoneOnDate(t, d.iso));
         const cls = [
           'day-pill',
           d.iso === today ? 'today' : '',
@@ -796,8 +820,11 @@
     if (!boardEl) return;
 
     boardEl.innerHTML = days.map((d) => {
-      const dayTasks = sortDayTasks(state.tasks.filter((t) => taskAppearsOnDate(t, d.iso)));
+      const dayTasks = sortDayTasks(state.tasks.filter((t) => taskAppearsOnDate(t, d.iso)), d.iso);
       const daySecs = getDayLoggedSeconds(d.iso);
+      const plannedMins = dayTasks
+        .filter((t) => !isTaskDoneOnDate(t, d.iso))
+        .reduce((acc, t) => acc + (Number(t.estimatedMinutes) || 0), 0);
       const colCls = [
         'day-col',
         d.iso === today ? 'today' : '',
@@ -821,19 +848,29 @@
               <div class="${cardCls}" style="border-left-color:${color}" draggable="true" data-drag-task="${t.id}">
                 <div class="day-task-top">
                   <div class="day-task-title">${escapeHtml(t.title)}</div>
-                  ${t.scheduledTime ? `<span class="day-task-time">${escapeHtml(t.scheduledTime)}</span>` : ''}
+                  <div class="day-task-badges">
+                    ${t.scheduledTime ? `<span class="day-task-time">${escapeHtml(t.scheduledTime)}</span>` : ''}
+                    ${t.estimatedMinutes ? `<span class="dur-badge">${t.estimatedMinutes}m</span>` : ''}
+                  </div>
                 </div>
                 ${isRecurring ? `<div style="display:flex;"><span class="recur-badge">${getRecurrenceLabel(t.recurrence)}</span></div>` : ''}
                 <div class="day-task-actions">
                   <div class="day-task-btns">
                     <button type="button" class="btn-micro play" data-activate-id="${t.id}" title="Sofort im Fokus starten">${t.status === 'active' ? 'Aktiv' : '▶'}</button>
                     <button type="button" class="btn-micro" data-complete-day-task="${t.id}" data-complete-date="${d.iso}" title="Erledigt">✓</button>
+                    <button type="button" class="btn-micro" data-order-up="${t.id}" data-order-day="${d.iso}" title="Nach oben">▲</button>
+                    <button type="button" class="btn-micro" data-order-down="${t.id}" data-order-day="${d.iso}" title="Nach unten">▼</button>
                     <button type="button" class="btn-micro" data-delete-id="${t.id}" title="Löschen">✕</button>
                   </div>
                   ${!isRecurring ? `<select class="day-move-select" data-move-task="${t.id}" title="Auf anderen Tag schieben">${moveOptions(d.iso)}</select>` : ''}
                 </div>
               </div>`;
           }).join('');
+
+      const headerMeta = [
+        daySecs > 0 ? `${formatHours(daySecs)}h` : '',
+        plannedMins > 0 ? `Plan ${(plannedMins / 60).toFixed(1)}h` : ''
+      ].filter(Boolean).join(' · ');
 
       return `
         <div class="${colCls}" data-drop-date="${d.iso}">
@@ -842,7 +879,7 @@
               <span class="day-col-name">${d.shortName}</span>
               <span class="day-col-date">${d.label}</span>
             </div>
-            ${daySecs > 0 ? `<span class="day-col-hours">${formatHours(daySecs)}h</span>` : ''}
+            ${headerMeta ? `<span class="day-col-hours">${headerMeta}</span>` : ''}
           </div>
           <div class="day-tasks">${tasksHtml}</div>
           <button type="button" class="day-quick-add" data-quick-day="${d.iso}">+ Quest</button>
@@ -1373,6 +1410,7 @@
       document.getElementById('pool-task-title').value = '';
       document.getElementById('pool-task-date').value = defaultDate;
       document.getElementById('pool-task-time').value = '';
+      document.getElementById('pool-task-duration').value = '';
       document.getElementById('pool-task-recurrence').value = 'none';
       document.getElementById('task-modal').classList.remove('hidden');
       setTimeout(() => document.getElementById('pool-task-title').focus(), 40);
@@ -1391,22 +1429,37 @@
       const goalId = document.getElementById('pool-task-goal').value || null;
       const scheduledDate = document.getElementById('pool-task-date').value || null;
       const scheduledTime = document.getElementById('pool-task-time').value || '';
+      const durRaw = parseInt(document.getElementById('pool-task-duration').value, 10);
+      const estimatedMinutes = (!Number.isNaN(durRaw) && durRaw > 0) ? durRaw : null;
       const recurrence = document.getElementById('pool-task-recurrence').value || 'none';
       if (!title) return;
+      const effectiveDate = scheduledDate || (recurrence !== 'none' ? todayIso() : null);
       state.tasks.push({
         id: uid('task'),
         title,
         goalId,
         status: 'backlog',
-        scheduledDate: scheduledDate || (recurrence !== 'none' ? todayIso() : null),
+        scheduledDate: effectiveDate,
         scheduledTime,
+        estimatedMinutes,
         recurrence,
         completedDates: [],
+        order: state.tasks.length * 10,
         createdAt: new Date().toISOString()
       });
       closeTaskModal();
       saveState();
       renderAll();
+
+      // Helpful hint if weekdays task is created on Sat/Sun
+      if (recurrence === 'weekdays' && effectiveDate) {
+        const [y, m, d] = effectiveDate.split('-').map(Number);
+        const dow = new Date(y, m - 1, d).getDay();
+        if (dow === 0 || dow === 6) {
+          showToast('Gespeichert (Mo–Fr) – erscheint ab Montag!');
+          return;
+        }
+      }
       showToast(recurrence !== 'none' ? 'Wiederkehrende Quest gespeichert.' : 'Quest geplant.');
     });
 
@@ -1453,6 +1506,16 @@
         state.tasks = state.tasks.filter((t) => t.id !== delId);
         saveState();
         renderAll();
+        return;
+      }
+      const upBtn = e.target.closest('[data-order-up]');
+      if (upBtn) {
+        moveTaskOrder(upBtn.dataset.orderUp, upBtn.dataset.orderDay, -1);
+        return;
+      }
+      const downBtn = e.target.closest('[data-order-down]');
+      if (downBtn) {
+        moveTaskOrder(downBtn.dataset.orderDown, downBtn.dataset.orderDay, 1);
         return;
       }
       const completeDayBtn = e.target.closest('[data-complete-day-task]');
@@ -1811,6 +1874,12 @@
       showToast('Abgemeldet.');
     });
 
+    // Voice Command Controller (Web Speech API, de-DE)
+    const voiceBtn = document.getElementById('voice-cmd-btn');
+    if (voiceBtn) {
+      voiceBtn.addEventListener('click', startVoiceCommand);
+    }
+
     document.getElementById('sync-status-btn').addEventListener('click', async () => {
       if (!window.QuestCloudSync) return;
       const cfg = loadSyncConfig();
@@ -1865,6 +1934,182 @@
     } catch {
       return {};
     }
+  }
+
+  function resolveSpokenDate(lower) {
+    const now = new Date();
+    const toIso = (d) => {
+      const off = d.getTimezoneOffset() * 60000;
+      return new Date(d.getTime() - off).toISOString().slice(0, 10);
+    };
+    if (/\bübermorgen\b/.test(lower)) {
+      return toIso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2));
+    }
+    if (/\bmorgen\b/.test(lower)) {
+      return toIso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+    }
+    const dayNames = ['sonntag', 'montag', 'dienstag', 'mittwoch', 'donnerstag', 'freitag', 'samstag'];
+    for (let i = 0; i < dayNames.length; i++) {
+      if (new RegExp(`\\b${dayNames[i]}\\b`).test(lower)) {
+        let diff = (i - now.getDay() + 7) % 7;
+        if (diff === 0) diff = 7;
+        return toIso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff));
+      }
+    }
+    return todayIso();
+  }
+
+  function handleVoiceTranscript(rawText) {
+    const text = (rawText || '').trim();
+    const lower = text.toLowerCase();
+    if (!text) return;
+
+    // 1. Pause / Stopp
+    if (/^(pause|stopp|stop|anhalten)\b/.test(lower)) {
+      if (state.activeTimer) {
+        stopTimer(true);
+        showToast('Timer pausiert.');
+      } else {
+        showToast('Kein aktiver Timer.');
+      }
+      return;
+    }
+
+    // 2. Erledigt / Fertig
+    if (/^(erledigt|fertig|abhaken|abschließen)\b/.test(lower)) {
+      const targetTaskId = (state.activeTimer && state.activeTimer.taskId) || (state.pausedFocus && state.pausedFocus.taskId);
+      if (targetTaskId) {
+        completeTaskById(targetTaskId);
+      } else {
+        showToast('Kein aktiver Task zum Abhaken.');
+      }
+      return;
+    }
+
+    // 3. Weiter / Start (ohne Namen)
+    if (/^(weiter|start|los)\s*$/.test(lower)) {
+      if (state.pausedFocus) {
+        if (state.pausedFocus.taskId) startTimerForTask(state.pausedFocus.taskId);
+        else if (state.pausedFocus.goalId) startTimerForGoal(state.pausedFocus.goalId);
+        return;
+      }
+      const sug = getSmartFocusSuggestion();
+      if (sug && sug.kind === 'task') startTimerForTask(sug.task.id);
+      else if (sug && sug.kind === 'goal') startTimerForGoal(sug.goal.id);
+      return;
+    }
+
+    // 4. Starte <Name>
+    const startMatch = text.match(/^(?:starte|start|fokus)\s+(.+)$/i);
+    if (startMatch) {
+      const query = startMatch[1].trim().toLowerCase();
+      const matchedTask = state.tasks.find((t) => t.status !== 'done' && t.title.toLowerCase().includes(query));
+      if (matchedTask) {
+        activateTask(matchedTask.id, true);
+        showToast(`Gestartet: ${matchedTask.title}`);
+        return;
+      }
+      const matchedGoal = state.goals.find((g) => g.title.toLowerCase().includes(query));
+      if (matchedGoal) {
+        startTimerForGoal(matchedGoal.id);
+        switchTab('focus');
+        showToast(`Ziel gestartet: ${matchedGoal.title}`);
+        return;
+      }
+      showToast(`Nicht gefunden: „${startMatch[1]}“`);
+      return;
+    }
+
+    // 5. Neue Quest / Aufgabe erstellen
+    const createMatch = text.match(/^(?:neue aufgabe|neue quest|erstelle|plane|hinzufügen|aufgabe|quest)\s+(.+)$/i);
+    if (createMatch) {
+      let body = createMatch[1].trim();
+      const bodyLower = body.toLowerCase();
+      const scheduledDate = resolveSpokenDate(bodyLower);
+
+      // Recurrence
+      let recurrence = 'none';
+      if (/\btäglich\b/.test(bodyLower)) recurrence = 'daily';
+      else if (/\bwerktags\b/.test(bodyLower)) recurrence = 'weekdays';
+      else if (/\bwöchentlich\b/.test(bodyLower)) recurrence = 'weekly';
+
+      // Time (e.g. "10 Uhr", "14:30", "9 Uhr 30")
+      let scheduledTime = '';
+      const timeMatch = body.match(/\b(\d{1,2})(?::(\d{2}))?\s*uhr(?:\s*(\d{2}))?\b/i) || body.match(/\b(\d{1,2}):(\d{2})\b/);
+      if (timeMatch) {
+        const hh = String(Math.min(23, parseInt(timeMatch[1], 10))).padStart(2, '0');
+        const mm = String(Math.min(59, parseInt(timeMatch[2] || timeMatch[3] || '0', 10))).padStart(2, '0');
+        scheduledTime = `${hh}:${mm}`;
+      }
+
+      // Duration (e.g. "45 Minuten", "1 Stunde")
+      let estimatedMinutes = null;
+      const minMatch = body.match(/\b(\d+)\s*(?:minuten|minute|min)\b/i);
+      const hrMatch = body.match(/\b(\d+(?:[.,]\d+)?)\s*(?:stunden|stunde|std)\b/i);
+      if (minMatch) estimatedMinutes = parseInt(minMatch[1], 10);
+      else if (hrMatch) estimatedMinutes = Math.round(parseFloat(hrMatch[1].replace(',', '.')) * 60);
+
+      // Clean parsed tokens out of title
+      let title = body
+        .replace(/\b(heute|morgen|übermorgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|täglich|werktags|wöchentlich)\b/gi, '')
+        .replace(/\b\d{1,2}(?::\d{2})?\s*uhr(?:\s*\d{2})?\b/gi, '')
+        .replace(/\b\d{1,2}:\d{2}\b/g, '')
+        .replace(/\b\d+\s*(?:minuten|minute|min)\b/gi, '')
+        .replace(/\b\d+(?:[.,]\d+)?\s*(?:stunden|stunde|std)\b/gi, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+      if (!title) title = body;
+
+      // Auto-match Goal if title contains goal name
+      const matchedGoal = state.goals.find((g) => title.toLowerCase().includes(g.title.toLowerCase()));
+      state.tasks.push({
+        id: uid('task'),
+        title,
+        goalId: matchedGoal ? matchedGoal.id : null,
+        status: 'backlog',
+        scheduledDate,
+        scheduledTime,
+        estimatedMinutes,
+        recurrence,
+        completedDates: [],
+        order: state.tasks.length * 10,
+        createdAt: new Date().toISOString()
+      });
+      saveState();
+      renderAll();
+      showToast(`🎤 Erstellt: ${title} (${scheduledDate}${scheduledTime ? ' ' + scheduledTime : ''}${estimatedMinutes ? ' · ' + estimatedMinutes + 'm' : ''})`);
+      return;
+    }
+
+    showToast(`Verstanden: „${text}“ – sag z. B. „Starte Trading“, „Pause“ oder „Neue Quest ...“`);
+  }
+
+  function startVoiceCommand() {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      showToast('Sprachsteuerung wird in diesem Browser nicht unterstützt.');
+      return;
+    }
+    const btn = document.getElementById('voice-cmd-btn');
+    const rec = new SpeechRec();
+    rec.lang = 'de-DE';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+
+    btn.classList.add('listening');
+    showToast('🎤 Ich höre zu... (z. B. „Starte Trading“ oder „Neue Quest ...“)');
+
+    rec.onresult = (event) => {
+      const transcript = event.results[0] && event.results[0][0] ? event.results[0][0].transcript : '';
+      handleVoiceTranscript(transcript);
+    };
+    rec.onerror = (event) => {
+      showToast(`Mikrofon-Fehler: ${event.error}`);
+    };
+    rec.onend = () => {
+      btn.classList.remove('listening');
+    };
+    rec.start();
   }
 
   function updateLiveClockTick() {

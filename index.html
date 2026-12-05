@@ -20,6 +20,14 @@
         <span class="brand-title">Quest</span>
       </div>
       <div class="top-actions">
+        <button id="voice-cmd-btn" class="icon-btn voice-btn" aria-label="Sprachsteuerung" title="Sprachbefehl (z. B. „Starte Trading“, „Pause“, „Neue Quest ...“)">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" y1="19" x2="12" y2="23"></line>
+            <line x1="8" y1="23" x2="16" y2="23"></line>
+          </svg>
+        </button>
         <button id="sync-status-btn" class="sync-pill" title="Sync-Status / Jetzt synchronisieren">
           <span class="sync-dot" id="sync-dot"></span>
           <span id="sync-label">Lokal</span>
@@ -325,14 +333,18 @@
             </select>
           </label>
         </div>
-        <div class="form-grid" style="grid-template-columns:1fr 1fr;">
+        <div class="form-grid" style="grid-template-columns:1fr 1fr 0.8fr;">
           <label class="field-label">
             <span>Datum (leer = Pool)</span>
             <input type="date" id="pool-task-date" />
           </label>
           <label class="field-label">
-            <span>Uhrzeit (optional, für Smart-Fokus)</span>
+            <span>Uhrzeit (optional)</span>
             <input type="time" id="pool-task-time" />
+          </label>
+          <label class="field-label">
+            <span>Dauer (Min.)</span>
+            <input type="number" id="pool-task-duration" min="5" max="480" step="5" placeholder="z. B. 30" />
           </label>
         </div>
         <div class="modal-btn-row" style="justify-content:flex-end;">
