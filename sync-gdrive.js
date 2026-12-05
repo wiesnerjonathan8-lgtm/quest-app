@@ -6,6 +6,7 @@
 (function (global) {
   const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/calendar.events';
   const TOKEN_STORAGE_KEY = 'quest_gdrive_token_v2';
+  const CONNECTED_FLAG_KEY = 'quest_gdrive_was_connected_v1';
 
   let tokenClient = null;
   let accessToken = null;
@@ -37,13 +38,21 @@
       accessToken,
       expiresAt: tokenExpiresAt
     }));
+    localStorage.setItem(CONNECTED_FLAG_KEY, '1');
   }
 
-  function clearToken() {
+  function clearToken(fullLogout = false) {
     accessToken = null;
     tokenExpiresAt = 0;
     cachedFolderId = null;
     localStorage.removeItem(TOKEN_STORAGE_KEY);
+    if (fullLogout) {
+      localStorage.removeItem(CONNECTED_FLAG_KEY);
+    }
+  }
+
+  function wasConnected() {
+    return localStorage.getItem(CONNECTED_FLAG_KEY) === '1';
   }
 
   function updateAccountUi() {
@@ -107,7 +116,11 @@
   }
 
   async function signIn() {
-    await requestToken('consent');
+    try {
+      await requestToken('');
+    } catch {
+      await requestToken('select_account');
+    }
   }
 
   async function signOut() {
@@ -118,7 +131,7 @@
         // ignore
       }
     }
-    clearToken();
+    clearToken(true);
     updateAccountUi();
   }
 
@@ -222,13 +235,13 @@
     return res.json();
   }
 
-  function mergeById(localArr = [], remoteArr = []) {
+  function mergeById(localArr = [], remoteArr = [], deletedSet = new Set()) {
     const map = new Map();
     for (const item of remoteArr) {
-      if (item && item.id) map.set(item.id, item);
+      if (item && item.id && !deletedSet.has(item.id)) map.set(item.id, item);
     }
     for (const item of localArr) {
-      if (item && item.id) map.set(item.id, item);
+      if (item && item.id && !deletedSet.has(item.id)) map.set(item.id, item);
     }
     return Array.from(map.values());
   }
@@ -239,9 +252,18 @@
     const primary = localNewer ? localState : remoteState;
     const secondary = localNewer ? remoteState : localState;
 
+    const deletedSet = new Set([
+      ...(secondary.deletedIds || []),
+      ...(primary.deletedIds || [])
+    ]);
+
     const taskMap = new Map();
-    for (const t of secondary.tasks || []) taskMap.set(t.id, t);
-    for (const t of primary.tasks || []) taskMap.set(t.id, t);
+    for (const t of secondary.tasks || []) {
+      if (t && t.id && !deletedSet.has(t.id)) taskMap.set(t.id, t);
+    }
+    for (const t of primary.tasks || []) {
+      if (t && t.id && !deletedSet.has(t.id)) taskMap.set(t.id, t);
+    }
 
     let foundActive = false;
     const mergedTasks = Array.from(taskMap.values()).map((t) => {
@@ -257,12 +279,14 @@
 
     return {
       ...primary,
-      areas: mergeById(secondary.areas, primary.areas),
-      goals: mergeById(secondary.goals, primary.goals),
+      areas: mergeById(secondary.areas, primary.areas, deletedSet),
+      goals: mergeById(secondary.goals, primary.goals, deletedSet),
       tasks: mergedTasks,
-      timeEntries: mergeById(secondary.timeEntries, primary.timeEntries),
-      reflections: mergeById(secondary.reflections, primary.reflections),
-      activeTimer: primary.activeTimer || null
+      timeEntries: mergeById(secondary.timeEntries, primary.timeEntries, deletedSet),
+      reflections: mergeById(secondary.reflections, primary.reflections, deletedSet),
+      deletedIds: Array.from(deletedSet).slice(-500),
+      activeTimer: primary.activeTimer || null,
+      pausedFocus: primary.pausedFocus || null
     };
   }
 
@@ -376,6 +400,7 @@
   global.QuestCloudSync = {
     init,
     isSignedIn,
+    wasConnected,
     signIn,
     signOut,
     pullAll,
