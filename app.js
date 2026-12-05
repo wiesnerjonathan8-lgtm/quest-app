@@ -34,6 +34,7 @@
   let calMobileDate = null;
   let calendarEvents = loadCachedCalendarEvents();
   let otherTasksCollapsed = true;
+  let draggedSessionId = null;
 
   // --- Utilities ---
   function uid(prefix) {
@@ -957,11 +958,13 @@
       const task = e.taskId ? state.tasks.find((t) => t.id === e.taskId) : null;
       const goal = getGoal(e.goalId || (task && task.goalId));
       return {
+        entryId: e.id,
         date: isoToLocalDate(e.startedAt),
         startTime: isoToLocalHHMM(e.startedAt),
         endTime: isoToLocalHHMM(e.endedAt || e.startedAt),
         title: e.title || (task ? task.title : (goal ? goal.title : 'Quest')),
-        color: getGoalColor(goal)
+        color: getGoalColor(goal),
+        editable: true
       };
     });
 
@@ -970,11 +973,13 @@
       const goal = getGoal(state.activeTimer.goalId || (activeTask && activeTask.goalId));
       const label = state.activeTimer.title || (activeTask ? activeTask.title : (goal ? goal.title : 'Aktiv'));
       allQuestSessions.push({
+        entryId: null,
         date: isoToLocalDate(new Date(state.activeTimer.startedAt).toISOString()),
         startTime: isoToLocalHHMM(new Date(state.activeTimer.startedAt).toISOString()),
         endTime: isoToLocalHHMM(new Date().toISOString()),
         title: `${label} (läuft)`,
-        color: goal ? getGoalColor(goal) : '#22d3ee'
+        color: goal ? getGoalColor(goal) : '#22d3ee',
+        editable: false
       });
     }
 
@@ -1015,8 +1020,11 @@
         const sMin = timeStrToMinutes(q.startTime);
         const eMin = Math.max(sMin + 10, timeStrToMinutes(q.endTime));
         const { top, height } = clampBlock(sMin, eMin);
+        const dragAttrs = q.editable && q.entryId
+          ? `draggable="true" data-drag-session-id="${escapeHtml(q.entryId)}" data-edit-session-id="${escapeHtml(q.entryId)}"`
+          : '';
         return `
-          <div class="cal-block quest-block" style="top:${top}px;height:${height}px;background:${q.color};" title="${escapeHtml(q.title)} (${q.startTime}–${q.endTime})">
+          <div class="cal-block quest-block" ${dragAttrs} style="top:${top}px;height:${height}px;background-color:${q.color};" title="${escapeHtml(q.title)} (${q.startTime}–${q.endTime}) · Ziehen zum Verschieben, Klick zum Bearbeiten">
             <span class="cal-block-time">${q.startTime}–${q.endTime}</span>
             <span class="cal-block-title">${escapeHtml(q.title)}</span>
           </div>`;
@@ -1040,7 +1048,7 @@
             <strong>${d.shortName} ${d.label}</strong>
           </div>
           <div class="cal-allday-row">${allDayHtml}</div>
-          <div class="cal-day-track">
+          <div class="cal-day-track" data-cal-drop-date="${d.iso}">
             ${questBlocksHtml}
             ${gcalBlocksHtml}
           </div>
@@ -1218,11 +1226,37 @@
       }
     });
 
-    // Goal start, edit (limit) & delete
+    // Goals Modal (full create & edit)
+    const resetGoalForm = () => {
+      document.getElementById('edit-goal-id').value = '';
+      document.getElementById('new-goal-title').value = '';
+      document.getElementById('new-goal-hours').value = '5';
+      document.getElementById('new-goal-period').value = 'week';
+      document.getElementById('new-goal-color').value = '#6366f1';
+      document.getElementById('save-goal-submit-btn').textContent = 'Ziel hinzufügen';
+      document.getElementById('cancel-edit-goal-btn').classList.add('hidden');
+    };
+    const openGoalsModal = () => {
+      resetGoalForm();
+      renderGoalsAndPool();
+      document.getElementById('goals-modal').classList.remove('hidden');
+    };
+    const closeGoalsModal = () => {
+      resetGoalForm();
+      document.getElementById('goals-modal').classList.add('hidden');
+    };
+
+    document.getElementById('open-goals-modal-btn').addEventListener('click', openGoalsModal);
+    document.getElementById('close-goals-btn').addEventListener('click', closeGoalsModal);
+    document.getElementById('close-goals-backdrop').addEventListener('click', closeGoalsModal);
+    document.getElementById('cancel-edit-goal-btn').addEventListener('click', resetGoalForm);
+
+    // Goal start, full edit & delete
     document.getElementById('goals-list-container').addEventListener('click', (e) => {
       const startBtn = e.target.closest('[data-start-goal]');
       if (startBtn) {
         startTimerForGoal(startBtn.dataset.startGoal);
+        closeGoalsModal();
         switchTab('focus');
         return;
       }
@@ -1230,16 +1264,14 @@
       if (editBtn) {
         const g = getGoal(editBtn.dataset.editGoalId);
         if (!g) return;
-        const periodLbl = getGoalPeriodLabel(g.period);
-        const input = prompt(`Neues Stunden-Limit (${periodLbl}) für „${g.title}“:`, String(g.weeklyTargetHours));
-        if (input === null) return;
-        const val = parseFloat(input.replace(',', '.'));
-        if (!Number.isNaN(val) && val > 0) {
-          g.weeklyTargetHours = val;
-          saveState();
-          renderAll();
-          showToast(`Limit auf ${val} h / ${periodLbl} geändert.`);
-        }
+        document.getElementById('edit-goal-id').value = g.id;
+        document.getElementById('new-goal-title').value = g.title;
+        document.getElementById('new-goal-hours').value = String(g.weeklyTargetHours || 5);
+        document.getElementById('new-goal-period').value = g.period || 'week';
+        document.getElementById('new-goal-color').value = getGoalColor(g);
+        document.getElementById('save-goal-submit-btn').textContent = 'Änderungen speichern';
+        document.getElementById('cancel-edit-goal-btn').classList.remove('hidden');
+        document.getElementById('new-goal-title').focus();
         return;
       }
       const delBtn = e.target.closest('[data-delete-goal-id]');
@@ -1255,24 +1287,31 @@
       }
     });
 
-    // Goals & Compact Task Modal
-    document.getElementById('toggle-add-goal-btn').addEventListener('click', () => {
-      document.getElementById('add-goal-form').classList.toggle('hidden');
-    });
-
     document.getElementById('add-goal-form').addEventListener('submit', (e) => {
       e.preventDefault();
+      const editId = document.getElementById('edit-goal-id').value;
       const title = document.getElementById('new-goal-title').value.trim();
       const hours = parseFloat(document.getElementById('new-goal-hours').value) || 5;
       const period = document.getElementById('new-goal-period').value || 'week';
       const color = document.getElementById('new-goal-color').value || '#6366f1';
       if (!title) return;
-      state.goals.push({ id: uid('goal'), title, weeklyTargetHours: hours, period, color });
-      document.getElementById('new-goal-title').value = '';
-      document.getElementById('add-goal-form').classList.add('hidden');
+
+      if (editId) {
+        const g = getGoal(editId);
+        if (g) {
+          g.title = title;
+          g.weeklyTargetHours = hours;
+          g.period = period;
+          g.color = color;
+        }
+        showToast('Ziel aktualisiert.');
+      } else {
+        state.goals.push({ id: uid('goal'), title, weeklyTargetHours: hours, period, color });
+        showToast('Ziel gespeichert.');
+      }
+      resetGoalForm();
       saveState();
       renderAll();
-      showToast('Ziel gespeichert.');
     });
 
     const openTaskModal = (defaultDate = '') => {
@@ -1480,11 +1519,126 @@
       }
       openEventModal(null);
     });
-    document.getElementById('cal-grid-container').addEventListener('click', (e) => {
+    const openSessionModal = (entryId) => {
+      const entry = state.timeEntries.find((x) => x.id === entryId);
+      if (!entry) return;
+      populateGoalSelect('session-goal-select');
+      const task = entry.taskId ? state.tasks.find((t) => t.id === entry.taskId) : null;
+      const goal = getGoal(entry.goalId || (task && task.goalId));
+      document.getElementById('session-id-input').value = entry.id;
+      document.getElementById('session-title-input').value = entry.title || (task ? task.title : (goal ? goal.title : 'Quest'));
+      document.getElementById('session-goal-select').value = entry.goalId || '';
+      document.getElementById('session-date-input').value = isoToLocalDate(entry.startedAt);
+      document.getElementById('session-start-input').value = isoToLocalHHMM(entry.startedAt);
+      document.getElementById('session-end-input').value = isoToLocalHHMM(entry.endedAt || entry.startedAt);
+      document.getElementById('session-modal').classList.remove('hidden');
+    };
+    const closeSessionModal = () => document.getElementById('session-modal').classList.add('hidden');
+    document.getElementById('close-session-btn').addEventListener('click', closeSessionModal);
+    document.getElementById('close-session-backdrop').addEventListener('click', closeSessionModal);
+    document.getElementById('cancel-session-btn').addEventListener('click', closeSessionModal);
+
+    document.getElementById('session-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const id = document.getElementById('session-id-input').value;
+      const entry = state.timeEntries.find((x) => x.id === id);
+      if (!entry) return;
+      const title = document.getElementById('session-title-input').value.trim();
+      const goalId = document.getElementById('session-goal-select').value || null;
+      const dateStr = document.getElementById('session-date-input').value;
+      const startStr = document.getElementById('session-start-input').value;
+      const endStr = document.getElementById('session-end-input').value;
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const [sh, sm] = startStr.split(':').map(Number);
+      const [eh, em] = endStr.split(':').map(Number);
+      const startDt = new Date(y, m - 1, d, sh, sm, 0);
+      let endDt = new Date(y, m - 1, d, eh, em, 0);
+      if (endDt <= startDt) endDt = new Date(startDt.getTime() + 15 * 60000);
+
+      entry.title = title || entry.title;
+      entry.goalId = goalId;
+      entry.startedAt = startDt.toISOString();
+      entry.endedAt = endDt.toISOString();
+      entry.durationSeconds = Math.max(60, Math.floor((endDt - startDt) / 1000));
+      closeSessionModal();
+      saveState();
+      renderAll();
+      showToast('Session aktualisiert.');
+    });
+
+    document.getElementById('delete-session-btn').addEventListener('click', () => {
+      const id = document.getElementById('session-id-input').value;
+      if (!id) return;
+      if (!confirm('Diese getrackte Session wirklich löschen?')) return;
+      state.timeEntries = state.timeEntries.filter((x) => x.id !== id);
+      closeSessionModal();
+      saveState();
+      renderAll();
+      showToast('Session gelöscht.');
+    });
+
+    const calGrid = document.getElementById('cal-grid-container');
+    calGrid.addEventListener('click', (e) => {
+      const sessEl = e.target.closest('[data-edit-session-id]');
+      if (sessEl) {
+        openSessionModal(sessEl.dataset.editSessionId);
+        return;
+      }
       const el = e.target.closest('[data-edit-event-id]');
       if (!el) return;
       const ev = calendarEvents.find((item) => item.id === el.dataset.editEventId);
       if (ev) openEventModal(ev);
+    });
+
+    // Drag & Drop for tracked Quest sessions on the Calendar Timeline (15-min snap)
+    calGrid.addEventListener('dragstart', (e) => {
+      const sessEl = e.target.closest('[data-drag-session-id]');
+      if (!sessEl) return;
+      draggedSessionId = sessEl.dataset.dragSessionId;
+      if (e.dataTransfer) {
+        e.dataTransfer.setData('text/plain', draggedSessionId);
+        e.dataTransfer.effectAllowed = 'move';
+      }
+    });
+
+    calGrid.addEventListener('dragover', (e) => {
+      const track = e.target.closest('[data-cal-drop-date]');
+      if (!track || !draggedSessionId) return;
+      e.preventDefault();
+      track.classList.add('drag-over');
+    });
+
+    calGrid.addEventListener('dragleave', (e) => {
+      const track = e.target.closest('[data-cal-drop-date]');
+      if (track) track.classList.remove('drag-over');
+    });
+
+    calGrid.addEventListener('drop', (e) => {
+      const track = e.target.closest('[data-cal-drop-date]');
+      if (!track || !draggedSessionId) return;
+      e.preventDefault();
+      track.classList.remove('drag-over');
+
+      const entry = state.timeEntries.find((x) => x.id === draggedSessionId);
+      draggedSessionId = null;
+      if (!entry) return;
+
+      const rect = track.getBoundingClientRect();
+      const offsetY = Math.max(0, e.clientY - rect.top);
+      const pxPerHour = CAL_ZOOM_STEPS[calZoomIdx] || 48;
+      const rawMinutes = 6 * 60 + (offsetY / pxPerHour) * 60;
+      const snappedMin = Math.max(6 * 60, Math.min(23 * 60 + 45, Math.round(rawMinutes / 15) * 15));
+
+      const [y, m, d] = track.dataset.calDropDate.split('-').map(Number);
+      const newStart = new Date(y, m - 1, d, Math.floor(snappedMin / 60), snappedMin % 60, 0);
+      const durMs = Math.max(60000, (entry.durationSeconds || 900) * 1000);
+      const newEnd = new Date(newStart.getTime() + durMs);
+
+      entry.startedAt = newStart.toISOString();
+      entry.endedAt = newEnd.toISOString();
+      saveState();
+      renderAll();
+      showToast(`Verschoben auf ${track.dataset.calDropDate} ${isoToLocalHHMM(entry.startedAt)}`);
     });
 
     const closeEventModal = () => document.getElementById('event-modal').classList.add('hidden');

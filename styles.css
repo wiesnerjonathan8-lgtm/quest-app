@@ -1,14 +1,16 @@
 :root {
-  --bg: #0b0e14;
-  --bg-elev: #131823;
-  --bg-card: #171d2b;
-  --bg-input: #0f131d;
-  --border: #252e42;
-  --text: #eef2ff;
+  --bg: #080a0f;
+  --bg-elev: #111521;
+  --bg-card: rgba(20, 25, 38, 0.86);
+  --bg-input: rgba(11, 14, 22, 0.9);
+  --border: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text: #f1f5ff;
   --text-muted: #94a3b8;
   --primary: #6366f1;
   --primary-hover: #5254e6;
-  --accent: #22d3ee;
+  --accent: #38bdf8;
+  --gold: #fbbf24;
   --success: #10b981;
   --danger: #ef4444;
   --warn: #f59e0b;
@@ -24,9 +26,14 @@
 
 html, body {
   height: 100%;
-  background: var(--bg);
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse 75% 40% at 50% -8%, rgba(99, 102, 241, 0.16), transparent 70%),
+    radial-gradient(ellipse 50% 30% at 85% 0%, rgba(56, 189, 248, 0.08), transparent 65%);
+  background-attachment: fixed;
   color: var(--text);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -708,10 +715,25 @@ input:focus, select:focus, textarea:focus {
 
 .card {
   background: var(--bg-card);
+  backdrop-filter: blur(10px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 18px;
   margin-bottom: 16px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+}
+
+.day-col {
+  background: var(--bg-card);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  padding: 10px;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .card-head {
@@ -1138,7 +1160,27 @@ input:focus, select:focus, textarea:focus {
   left: 3px;
   width: calc(52% - 4px);
   color: #fff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  cursor: grab;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.09),
+    rgba(255, 255, 255, 0.09) 5px,
+    transparent 5px,
+    transparent 10px
+  );
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+  transition: transform 0.1s ease, filter 0.12s ease;
+}
+
+.cal-block.quest-block:hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+}
+
+.cal-day-track.drag-over {
+  background-color: rgba(56, 189, 248, 0.08);
+  outline: 1px dashed var(--accent);
 }
 
 .cal-block.gcal-block {
@@ -1535,10 +1577,16 @@ input:focus, select:focus, textarea:focus {
   max-width: 480px;
   max-height: 85dvh;
   overflow-y: auto;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  padding: 20px;
+  background: rgba(17, 21, 33, 0.96);
+  backdrop-filter: blur(18px);
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  padding: 22px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+}
+
+.modal-card.modal-card-lg {
+  max-width: 620px;
 }
 
 .modal-head {

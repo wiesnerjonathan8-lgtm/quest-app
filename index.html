@@ -105,6 +105,7 @@
             <button id="week-today-btn" class="btn btn-sm btn-secondary">Heute</button>
             <span id="week-range-label" class="week-range-label">KW</span>
             <button id="week-next-btn" class="btn btn-sm btn-secondary" aria-label="Nächste Woche">▶</button>
+            <button id="open-goals-modal-btn" class="btn btn-sm btn-secondary">Ziele</button>
             <button id="open-new-task-modal-btn" class="btn btn-sm btn-primary">+ Quest</button>
           </div>
         </div>
@@ -114,42 +115,6 @@
 
         <!-- 7-Day Weekly Board -->
         <div id="week-board-container" class="week-board"></div>
-
-        <!-- Ziele (Priorität: Woche / Monat / Jahr) -->
-        <div class="card compact-card">
-          <div class="card-head">
-            <h3>Ziele &amp; Zeitbudgets (Priorität)</h3>
-            <button id="toggle-add-goal-btn" class="btn btn-sm btn-secondary">+ Ziel</button>
-          </div>
-
-          <form id="add-goal-form" class="inline-form hidden">
-            <div class="goal-create-grid-4">
-              <label class="field-label">
-                <span>Ziel (Name)</span>
-                <input type="text" id="new-goal-title" placeholder="z. B. Trading, Trainieren, Lesen" required />
-              </label>
-              <label class="field-label">
-                <span>Stunden</span>
-                <input type="number" id="new-goal-hours" step="0.5" min="0.5" max="1000" value="5" required />
-              </label>
-              <label class="field-label">
-                <span>Zeitraum</span>
-                <select id="new-goal-period">
-                  <option value="week">Pro Woche</option>
-                  <option value="month">Pro Monat</option>
-                  <option value="year">Pro Jahr</option>
-                </select>
-              </label>
-              <label class="field-label">
-                <span>Farbe</span>
-                <input type="color" id="new-goal-color" value="#6366f1" title="Farbe" style="height:40px;padding:4px;" />
-              </label>
-            </div>
-            <button type="submit" class="btn btn-primary btn-sm">Ziel speichern</button>
-          </form>
-
-          <div id="goals-list-container" class="goals-list"></div>
-        </div>
 
         <!-- Ungeplanter Pool -->
         <div class="card compact-card" id="unscheduled-pool-card">
@@ -373,6 +338,92 @@
         <div class="modal-btn-row" style="justify-content:flex-end;">
           <button type="button" id="cancel-task-btn" class="btn btn-secondary btn-sm">Abbrechen</button>
           <button type="submit" class="btn btn-primary btn-sm">Quest speichern</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Ziele verwalten & vollständig bearbeiten Modal -->
+  <div id="goals-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="goals-modal-title">
+    <div class="modal-backdrop" id="close-goals-backdrop"></div>
+    <div class="modal-card modal-card-lg">
+      <div class="modal-head">
+        <h3 id="goals-modal-title">Ziele &amp; Zeitbudgets</h3>
+        <button id="close-goals-btn" class="icon-btn" aria-label="Schließen">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:14px;">
+        <form id="add-goal-form" class="inline-form" style="margin-bottom:4px;">
+          <input type="hidden" id="edit-goal-id" />
+          <div class="goal-create-grid-4">
+            <label class="field-label">
+              <span>Ziel (Name)</span>
+              <input type="text" id="new-goal-title" placeholder="z. B. Trading, Trainieren, Lesen" required />
+            </label>
+            <label class="field-label">
+              <span>Stunden</span>
+              <input type="number" id="new-goal-hours" step="0.5" min="0.5" max="1000" value="5" required />
+            </label>
+            <label class="field-label">
+              <span>Zeitraum</span>
+              <select id="new-goal-period">
+                <option value="week">Pro Woche</option>
+                <option value="month">Pro Monat</option>
+                <option value="year">Pro Jahr</option>
+              </select>
+            </label>
+            <label class="field-label">
+              <span>Farbe</span>
+              <input type="color" id="new-goal-color" value="#6366f1" title="Farbe" style="height:40px;padding:4px;" />
+            </label>
+          </div>
+          <div class="modal-btn-row" style="justify-content:flex-end;">
+            <button type="button" id="cancel-edit-goal-btn" class="btn btn-secondary btn-sm hidden">Abbrechen</button>
+            <button type="submit" id="save-goal-submit-btn" class="btn btn-primary btn-sm">Ziel hinzufügen</button>
+          </div>
+        </form>
+        <div id="goals-list-container" class="goals-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Getrackte Quest-Session bearbeiten/löschen Modal -->
+  <div id="session-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="session-modal-title">
+    <div class="modal-backdrop" id="close-session-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="session-modal-title">Getrackte Session bearbeiten</h3>
+        <button id="close-session-btn" class="icon-btn" aria-label="Schließen">✕</button>
+      </div>
+      <form id="session-form" class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <input type="hidden" id="session-id-input" />
+        <label class="field-label">
+          <span>Bezeichnung</span>
+          <input type="text" id="session-title-input" required />
+        </label>
+        <label class="field-label">
+          <span>Ziel</span>
+          <select id="session-goal-select"></select>
+        </label>
+        <div class="form-grid" style="grid-template-columns:1.2fr 1fr 1fr;">
+          <label class="field-label">
+            <span>Datum</span>
+            <input type="date" id="session-date-input" required />
+          </label>
+          <label class="field-label">
+            <span>Start</span>
+            <input type="time" id="session-start-input" required />
+          </label>
+          <label class="field-label">
+            <span>Ende</span>
+            <input type="time" id="session-end-input" required />
+          </label>
+        </div>
+        <div class="modal-btn-row" style="justify-content:space-between;">
+          <button type="button" id="delete-session-btn" class="btn btn-danger btn-sm">Session löschen</button>
+          <div style="display:flex;gap:8px;margin-left:auto;">
+            <button type="button" id="cancel-session-btn" class="btn btn-secondary btn-sm">Abbrechen</button>
+            <button type="submit" class="btn btn-primary btn-sm">Speichern</button>
+          </div>
         </div>
       </form>
     </div>
