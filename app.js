@@ -16,8 +16,6 @@
     tasks: [],
     activeTimer: null, // { taskId, startedAt }
     timeEntries: [],   // { id, taskId, goalId, startedAt, endedAt, durationSeconds }
-    socialLogs: [],    // { id, date, platform, minutes, source }
-    pcTracking: {},    // { 'YYYY-MM-DD': { categories: {...}, topApps: [...] } }
     reflections: []    // { id, weekKey, good, drain, next, createdAt }
   });
 
@@ -411,57 +409,9 @@
     }).join('');
   }
 
-  function renderReflectAndTracking() {
+  function renderReflect() {
     const weekKey = getIsoWeekKey();
-    const today = todayIso();
     document.getElementById('reflect-week-badge').textContent = weekKey;
-    document.getElementById('social-date-input').value = document.getElementById('social-date-input').value || today;
-
-    // Social Media summary
-    const todaySocial = state.socialLogs.filter((l) => l.date === today);
-    const weekSocial = state.socialLogs.filter((l) => isSameIsoWeek(l.date, weekKey));
-    const todaySocialMin = todaySocial.reduce((a, b) => a + b.minutes, 0);
-    const weekSocialMin = weekSocial.reduce((a, b) => a + b.minutes, 0);
-
-    // Breakdown top platform
-    const byPlat = {};
-    for (const l of weekSocial) {
-      byPlat[l.platform] = (byPlat[l.platform] || 0) + l.minutes;
-    }
-    const topPlat = Object.entries(byPlat).sort((a, b) => b[1] - a[1])[0];
-
-    // PC Tracking summary
-    const pcToday = state.pcTracking && state.pcTracking[today];
-    const pcDeepMin = pcToday && pcToday.categories ? Math.round((pcToday.categories['Deep Work'] || 0) / 60) : 0;
-    const pcSocialMin = pcToday && pcToday.categories ? Math.round((pcToday.categories['Social Media'] || 0) / 60) : 0;
-
-    // Quest Input Hours this week
-    const weekQuestSecs = state.timeEntries
-      .filter((e) => isSameIsoWeek(e.startedAt, weekKey))
-      .reduce((a, b) => a + b.durationSeconds, 0);
-
-    document.getElementById('tracking-summary-grid').innerHTML = `
-      <div class="track-box">
-        <div class="track-box-label">Handy Social Media (Heute)</div>
-        <div class="track-box-value">${todaySocialMin} Min.</div>
-        <div class="track-box-sub">Woche: ${(weekSocialMin / 60).toFixed(1)} h</div>
-      </div>
-      <div class="track-box">
-        <div class="track-box-label">Top Social Plattform</div>
-        <div class="track-box-value">${topPlat ? escapeHtml(topPlat[0]) : '—'}</div>
-        <div class="track-box-sub">${topPlat ? topPlat[1] + ' Min. diese Woche' : 'Noch keine Einträge'}</div>
-      </div>
-      <div class="track-box">
-        <div class="track-box-label">PC-Tracker (Heute)</div>
-        <div class="track-box-value">${pcDeepMin} Min. Fokus</div>
-        <div class="track-box-sub">Ablenkung PC: ${pcSocialMin} Min.</div>
-      </div>
-      <div class="track-box">
-        <div class="track-box-label">Quest Input (Woche)</div>
-        <div class="track-box-value">${formatHours(weekQuestSecs)} h</div>
-        <div class="track-box-sub">Gemessene Quest-Zeit</div>
-      </div>
-    `;
 
     // Weekly reflection goals recap
     document.getElementById('reflect-goals-recap').innerHTML = state.goals.map((g) => {
@@ -492,7 +442,7 @@
     renderFocus();
     renderDone();
     renderGoalsAndPool();
-    renderReflectAndTracking();
+    renderReflect();
   }
 
   // --- Navigation & Modals ---
@@ -646,38 +596,6 @@
     document.getElementById('close-pick-btn').addEventListener('click', () => document.getElementById('pick-modal').classList.add('hidden'));
     document.getElementById('close-pick-backdrop').addEventListener('click', () => document.getElementById('pick-modal').classList.add('hidden'));
 
-    // Social Media Quick Form & CSV/JSON Import
-    document.getElementById('social-quick-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const platform = document.getElementById('social-platform-select').value;
-      const minutes = parseInt(document.getElementById('social-minutes-input').value, 10);
-      const date = document.getElementById('social-date-input').value || todayIso();
-      if (!minutes || minutes <= 0) return;
-      state.socialLogs.push({ id: uid('soc'), date, platform, minutes, source: 'manual' });
-      document.getElementById('social-minutes-input').value = '';
-      saveState();
-      renderReflectAndTracking();
-      showToast(`${minutes} Min. ${platform} eingetragen.`);
-    });
-
-    document.getElementById('tracking-file-input').addEventListener('change', async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const text = await file.text();
-      const parsed = window.QuestTrackingParser.parseTrackingFile(file.name, text, todayIso());
-      if (parsed.length === 0) {
-        showToast('Keine Social-Media-Daten erkannt.');
-      } else {
-        for (const row of parsed) {
-          state.socialLogs.push({ id: uid('soc'), ...row });
-        }
-        saveState();
-        renderReflectAndTracking();
-        showToast(`${parsed.length} Social-Media-Einträge importiert.`);
-      }
-      e.target.value = '';
-    });
-
     // Reflection Form
     document.getElementById('reflection-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -697,7 +615,7 @@
       document.getElementById('reflect-drain').value = '';
       document.getElementById('reflect-next').value = '';
       saveState();
-      renderReflectAndTracking();
+      renderReflect();
       showToast('Wochenreflexion gespeichert.');
     });
 

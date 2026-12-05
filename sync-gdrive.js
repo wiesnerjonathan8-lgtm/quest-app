@@ -1,6 +1,6 @@
 /**
  * Google Drive Sync via Google Identity Services (GIS OAuth2) + Google Drive API v3.
- * Liest & schreibt `quest-data.json` sowie `tracking-pc-*.json` direkt im Ordner `/11_QEST_app/data` in Google Drive.
+ * Liest & schreibt `quest-data.json` direkt im Ordner `11_QEST_app/data` in Google Drive.
  */
 (function (global) {
   const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
@@ -260,41 +260,16 @@
       goals: mergeById(secondary.goals, primary.goals),
       tasks: mergedTasks,
       timeEntries: mergeById(secondary.timeEntries, primary.timeEntries),
-      socialLogs: mergeById(secondary.socialLogs, primary.socialLogs),
       reflections: mergeById(secondary.reflections, primary.reflections),
-      pcTracking: { ...(secondary.pcTracking || {}), ...(primary.pcTracking || {}) },
       activeTimer: primary.activeTimer || null
     };
-  }
-
-  async function pullPcTracking(mergedState, folderId) {
-    try {
-      const q = `'${folderId}' in parents and trashed=false`;
-      const res = await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name)&orderBy=name desc&pageSize=20`);
-      if (!res.ok) return mergedState;
-      const listing = await res.json();
-      const files = (listing.files || [])
-        .filter((f) => /^tracking-pc-\d{4}-\d{2}-\d{2}\.json$/i.test(f.name))
-        .slice(0, 7);
-
-      const nextPc = { ...(mergedState.pcTracking || {}) };
-      for (const file of files) {
-        const dateKey = file.name.slice(12, 22);
-        const content = await readJsonById(file.id).catch(() => null);
-        if (content) nextPc[dateKey] = content;
-      }
-      return { ...mergedState, pcTracking: nextPc };
-    } catch {
-      return mergedState;
-    }
   }
 
   async function pullAll(localState) {
     const folderId = await getTargetFolderId();
     const fileId = await findFileInFolder('quest-data.json', folderId);
     const remoteState = fileId ? await readJsonById(fileId) : null;
-    let merged = mergeStates(localState, remoteState);
-    merged = await pullPcTracking(merged, folderId);
+    const merged = mergeStates(localState, remoteState);
     return { mergedState: merged };
   }
 

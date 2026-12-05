@@ -151,43 +151,13 @@
         </div>
       </section>
 
-      <!-- TAB 4: REFLEXION & TRACKING -->
+      <!-- TAB 4: REFLEXION -->
       <section id="view-reflect" class="view">
         <div class="section-header">
           <div>
-            <h2>Reflexion &amp; Tracking</h2>
-            <p class="subtitle" id="reflect-week-label">Wochenritual &amp; Digitales Gleichgewicht</p>
+            <h2>Reflexion</h2>
+            <p class="subtitle" id="reflect-week-label">Ritualisierter Wochenrückblick &amp; Input-Bilanz</p>
           </div>
-        </div>
-
-        <!-- Handy Social-Media & PC Tracking -->
-        <div class="card">
-          <div class="card-head">
-            <h3>Social Media (Handy) &amp; PC-Tracking</h3>
-            <label class="btn btn-sm btn-secondary file-upload-btn">
-              CSV/JSON Import
-              <input type="file" id="tracking-file-input" accept=".csv,.json" hidden />
-            </label>
-          </div>
-          <p class="hint-text">
-            Tipp: Trage abends kurz deine Minuten aus <em>Samsung Digitales Wohlbefinden</em> ein oder importiere einen Export aus <em>StayFree / App Usage / ActivityWatch</em>.
-          </p>
-
-          <form id="social-quick-form" class="social-grid-form">
-            <select id="social-platform-select">
-              <option value="Instagram">Instagram</option>
-              <option value="TikTok">TikTok</option>
-              <option value="YouTube">YouTube</option>
-              <option value="Reddit">Reddit</option>
-              <option value="X / Twitter">X / Twitter</option>
-              <option value="Sonstiges Social Media">Sonstiges</option>
-            </select>
-            <input type="number" id="social-minutes-input" min="1" max="1440" placeholder="Minuten" required />
-            <input type="date" id="social-date-input" />
-            <button type="submit" class="btn btn-primary btn-sm">Speichern</button>
-          </form>
-
-          <div class="tracking-summary-grid" id="tracking-summary-grid"></div>
         </div>
 
         <!-- Wochenreflexion -->
@@ -252,7 +222,7 @@
         <div class="setting-block">
           <h4>Google Drive Sync (Ordner: 11_QEST_app/data)</h4>
           <p class="hint-text">
-            Verbinde einmalig deine Google OAuth Client-ID, um Quest-Daten und PC-Tracking privat in deinem eigenen Google Drive synchron zu halten.
+            Verbinde einmalig deine Google OAuth Client-ID, um deine Quest-Daten privat in deinem eigenen Google Drive synchron zu halten.
           </p>
           <label class="field-label">
             <span>Google OAuth Client-ID</span>
@@ -300,7 +270,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="./tracking-parser.js"></script>
   <script src="./sync-gdrive.js"></script>
   <script src="./app.js"></script>
 </body>
