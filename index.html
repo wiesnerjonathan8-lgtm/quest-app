@@ -47,32 +47,15 @@
     <main class="main-content">
       <!-- TAB 1: PLANER + LIVE-FOKUS (alles in einer Ansicht) -->
       <section id="view-goals" class="view view-wide active">
-        <!-- Kompakte Live-Fokus-Leiste (Timer + Tages-/Wochenfortschritt) -->
+        <!-- Kompakte Live-Fokus-Leiste (Timer + schmaler Tages-/Wochenstreifen) -->
         <div class="planer-focus-wrap">
           <div id="smart-focus-card" class="smart-focus-bar"></div>
-          <div class="home-week-meter planer-meter">
-            <div class="home-meter-top">
-              <strong id="home-today-time">0h 00m heute</strong>
-              <span id="home-week-time">0.0 / 0h Woche</span>
-            </div>
+          <div class="planer-meter">
+            <strong id="home-today-time">0h 00m heute</strong>
             <div class="progress-track">
               <div id="home-week-bar" class="progress-fill gold-fill" style="width:0%"></div>
             </div>
-          </div>
-        </div>
-
-        <!-- Kompakte Ziele-Leiste (direkt startbar, bearbeitbar & zuklappbar) -->
-        <div class="planer-goals-section">
-          <div class="quest-section-head" style="margin-bottom:6px;">
-            <button type="button" id="toggle-other-tasks-btn" class="collapse-toggle">
-              <span class="section-kicker" style="margin:0;">ZIELE</span>
-              <span id="other-tasks-count" class="count-pill">0</span>
-              <span id="other-tasks-chevron" class="chevron">▾</span>
-            </button>
-            <button type="button" id="open-goals-modal-btn" class="btn btn-sm btn-secondary">+ Ziel</button>
-          </div>
-          <div id="other-tasks-body" class="other-tasks-body">
-            <div id="planer-goals-grid" class="planer-goals-grid"></div>
+            <span id="home-week-time">0.0 / 0h Woche</span>
           </div>
         </div>
 
@@ -90,10 +73,7 @@
           </div>
         </div>
 
-        <!-- Mobile Day Picker (Mo-So Pills) -->
-        <div id="mobile-day-pills" class="mobile-day-pills"></div>
-
-        <!-- 7-Day Weekly Board -->
+        <!-- 7-Day Weekly Board (horizontal scrollbar auf Handy, alle 7 Tage am PC) -->
         <div id="week-board-container" class="week-board"></div>
 
         <!-- Aufgaben ohne Datum (nur sichtbar wenn welche existieren) -->
@@ -102,6 +82,21 @@
             <h3>Ohne Datum</h3>
           </div>
           <div id="pool-list-container" class="stack-list"></div>
+        </div>
+
+        <!-- Kompakte Ziele-Leiste unter der Wochenansicht (direkt startbar, bearbeitbar & zuklappbar) -->
+        <div class="planer-goals-section">
+          <div class="quest-section-head" style="margin-bottom:6px;">
+            <button type="button" id="toggle-other-tasks-btn" class="collapse-toggle">
+              <span class="section-kicker" style="margin:0;">ZIELE</span>
+              <span id="other-tasks-count" class="count-pill">0</span>
+              <span id="other-tasks-chevron" class="chevron">▾</span>
+            </button>
+            <button type="button" id="open-goals-modal-btn" class="btn btn-sm btn-secondary">+ Ziel</button>
+          </div>
+          <div id="other-tasks-body" class="other-tasks-body">
+            <div id="planer-goals-grid" class="planer-goals-grid"></div>
+          </div>
         </div>
       </section>
 
@@ -132,11 +127,6 @@
             <button id="cal-next-btn" class="btn btn-sm btn-secondary" aria-label="Vor">▶</button>
           </div>
           <div class="week-nav">
-            <div class="segmented-ctrl" id="cal-view-switch">
-              <button type="button" class="seg-btn" data-cal-mode="day">Tag</button>
-              <button type="button" class="seg-btn" data-cal-mode="3day">3 Tage</button>
-              <button type="button" class="seg-btn active" data-cal-mode="week">Woche</button>
-            </div>
             <div class="segmented-ctrl">
               <button type="button" id="cal-zoom-out-btn" class="seg-btn" title="Herauszoomen">−</button>
               <span id="cal-zoom-label" class="seg-label">100%</span>
@@ -154,11 +144,8 @@
           <span id="cal-sync-hint" class="legend-hint"></span>
         </div>
 
-        <!-- Mobile Day Pills für Kalender -->
-        <div id="cal-mobile-pills" class="mobile-day-pills"></div>
-
-        <!-- Timeline Grid (06:00 - 24:00) -->
-        <div class="cal-wrapper">
+        <!-- Timeline Grid (06:00 - 24:00, ganze Woche horizontal scrollbar) -->
+        <div class="cal-wrapper" id="cal-wrapper">
           <div id="cal-grid-container" class="cal-grid"></div>
         </div>
       </section>

@@ -622,8 +622,8 @@ input:focus, select:focus, textarea:focus {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .smart-focus-bar {
@@ -631,12 +631,12 @@ input:focus, select:focus, textarea:focus {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 10px 14px;
+  padding: 9px 12px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 
 .smart-focus-bar.is-running {
@@ -680,15 +680,35 @@ input:focus, select:focus, textarea:focus {
 }
 
 .planer-meter {
-  flex: 0 1 250px;
+  flex: 0 1 310px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  padding: 5px 10px;
+  font-size: 0.75rem;
+}
+.planer-meter strong {
+  color: var(--text);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.planer-meter span {
+  color: var(--text-muted);
+  font-size: 0.73rem;
+  white-space: nowrap;
+}
+.planer-meter .progress-track {
+  flex: 1;
+  min-width: 44px;
+  height: 4px;
 }
 
 .planer-goals-section {
-  margin-bottom: 12px;
+  margin-top: 14px;
+  margin-bottom: 6px;
 }
 
 .planer-goals-grid {
@@ -867,19 +887,25 @@ input:focus, select:focus, textarea:focus {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   overflow-x: auto;
-  padding: 8px;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px;
 }
 
 .cal-grid {
   --cal-hour-px: 48px;
   display: grid;
   grid-template-columns: 46px repeat(7, minmax(135px, 1fr));
-  min-width: 980px;
+  min-width: 990px;
 }
-.cal-grid.mode-day { grid-template-columns: 50px 1fr; min-width: 0; }
-.cal-grid.mode-3day { grid-template-columns: 50px repeat(3, minmax(180px, 1fr)); min-width: 580px; }
 
-.cal-time-col { display: flex; flex-direction: column; }
+.cal-time-col {
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  left: 0;
+  z-index: 6;
+  background: var(--bg-card);
+}
 .cal-col-header {
   height: 36px;
   padding: 4px 8px;
@@ -1174,20 +1200,42 @@ input:focus, select:focus, textarea:focus {
 }
 
 @media (max-width: 960px) {
+  .planer-meter {
+    flex: 1 1 100%;
+  }
   .week-board {
-    grid-template-columns: repeat(7, minmax(170px, 1fr));
+    display: flex;
     overflow-x: auto;
-    padding-bottom: 6px;
+    gap: 8px;
+    padding-bottom: 8px;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+  }
+  .week-board .day-col {
+    flex: 0 0 78vw;
+    max-width: 300px;
+    min-width: 220px;
+    min-height: 220px;
+    scroll-snap-align: start;
   }
 }
 
 @media (max-width: 720px) {
-  .main-content { padding: 12px 12px 84px; }
-  .mobile-day-pills { display: grid; }
-  .week-board { display: block; overflow-x: visible; }
-  .day-col { display: none; min-height: 220px; }
-  .day-col.mobile-visible { display: flex; }
-  .cal-grid { grid-template-columns: 44px 1fr; min-width: 0; }
-  .cal-day-col { display: none; }
-  .cal-day-col.mobile-visible { display: flex; }
+  .main-content { padding: 10px 10px 84px; }
+  .cal-grid {
+    grid-template-columns: 40px repeat(7, minmax(114px, 1fr));
+    min-width: 838px;
+  }
+  .cal-hour-label {
+    font-size: 0.64rem;
+    padding-right: 5px;
+  }
+  .cal-col-header {
+    padding: 4px 6px;
+    font-size: 0.74rem;
+  }
+  .cal-block {
+    padding: 2px 4px;
+    font-size: 0.68rem;
+  }
 }

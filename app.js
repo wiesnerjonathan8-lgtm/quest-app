@@ -28,14 +28,12 @@
   let timerInterval = null;
   let syncTimeout = null;
   let weekOffset = 0;
-  let selectedMobileDate = null;
+  let planerNeedsScrollToToday = true;
   let draggedTaskId = null;
   let calWeekOffset = 0;
-  let calDayOffset = 0;
-  let calViewMode = 'week'; // 'day' | '3day' | 'week'
+  let calNeedsScrollToToday = true;
   const CAL_ZOOM_STEPS = [36, 48, 72, 100];
   let calZoomIdx = 1; // 48px = 100%
-  let calMobileDate = null;
   let calendarEvents = loadCachedCalendarEvents();
   let healthData = loadCachedHealthData();
   let otherTasksCollapsed = false;
@@ -1010,9 +1008,6 @@
   function renderWeekBoard() {
     const today = todayIso();
     const days = getWeekDays(weekOffset);
-    if (!selectedMobileDate || !days.some((d) => d.iso === selectedMobileDate)) {
-      selectedMobileDate = days.some((d) => d.iso === today) ? today : days[0].iso;
-    }
 
     const weekKey = getIsoWeekKey(days[0].dateObj);
     const rangeLabel = document.getElementById('week-range-label');
@@ -1022,26 +1017,7 @@
 
     const dateInput = document.getElementById('pool-task-date');
     if (dateInput && !dateInput.value) {
-      dateInput.value = selectedMobileDate;
-    }
-
-    // Mobile day pills
-    const pillsEl = document.getElementById('mobile-day-pills');
-    if (pillsEl) {
-      pillsEl.innerHTML = days.map((d) => {
-        const hasTasks = state.tasks.some((t) => taskAppearsOnDate(t, d.iso) && !isTaskDoneOnDate(t, d.iso));
-        const cls = [
-          'day-pill',
-          d.iso === today ? 'today' : '',
-          d.iso === selectedMobileDate ? 'selected' : ''
-        ].filter(Boolean).join(' ');
-        return `
-          <button type="button" class="${cls}" data-select-day="${d.iso}">
-            <span>${d.shortName}</span>
-            <strong>${d.dayNum}</strong>
-            ${hasTasks ? '<span class="day-pill-dot"></span>' : '<span style="height:7px"></span>'}
-          </button>`;
-      }).join('');
+      dateInput.value = days.some((d) => d.iso === today) ? today : days[0].iso;
     }
 
     // Day move options HTML
@@ -1053,9 +1029,10 @@
       return opts;
     };
 
-    // 7-day columns
+    // 7-day columns (alle 7 Tage nebeneinander, auf Mobil horizontal scrollbar)
     const boardEl = document.getElementById('week-board-container');
     if (!boardEl) return;
+    const prevScrollLeft = boardEl.scrollLeft;
 
     boardEl.innerHTML = days.map((d) => {
       const dayTasks = sortDayTasks(state.tasks.filter((t) => taskAppearsOnDate(t, d.iso)), d.iso);
@@ -1065,8 +1042,7 @@
         .reduce((acc, t) => acc + (Number(t.estimatedMinutes) || 0), 0);
       const colCls = [
         'day-col',
-        d.iso === today ? 'today' : '',
-        d.iso === selectedMobileDate ? 'mobile-visible' : ''
+        d.iso === today ? 'today' : ''
       ].filter(Boolean).join(' ');
 
       const tasksHtml = dayTasks.length === 0
@@ -1126,6 +1102,18 @@
           <button type="button" class="day-quick-add" data-quick-day="${d.iso}">+ Quest</button>
         </div>`;
     }).join('');
+
+    if (planerNeedsScrollToToday) {
+      planerNeedsScrollToToday = false;
+      requestAnimationFrame(() => {
+        const todayCol = boardEl.querySelector('.day-col.today');
+        if (todayCol && boardEl.scrollWidth > boardEl.clientWidth) {
+          boardEl.scrollLeft = Math.max(0, todayCol.offsetLeft - boardEl.offsetLeft - 8);
+        }
+      });
+    } else {
+      boardEl.scrollLeft = prevScrollLeft;
+    }
   }
 
   function renderGoalsAndPool() {
@@ -1220,69 +1208,30 @@
   }
 
   function getCalendarDays() {
-    if (calViewMode === 'week') {
-      return getWeekDays(calWeekOffset);
-    }
-    const now = new Date();
-    const count = calViewMode === 'day' ? 1 : 3;
-    const names = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
-    const days = [];
-    for (let i = 0; i < count; i++) {
-      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + calDayOffset + i);
-      const off = d.getTimezoneOffset() * 60000;
-      const iso = new Date(d.getTime() - off).toISOString().slice(0, 10);
-      const dd = String(d.getDate()).padStart(2, '0');
-      const mm = String(d.getMonth() + 1).padStart(2, '0');
-      days.push({ iso, shortName: names[d.getDay()], dayNum: dd, label: `${dd}.${mm}.`, dateObj: d });
-    }
-    return days;
+    return getWeekDays(calWeekOffset);
   }
 
   function renderCalendar() {
     const gridEl = document.getElementById('cal-grid-container');
     if (!gridEl) return;
 
+    const wrapperEl = document.getElementById('cal-wrapper') || gridEl.parentElement;
+    const prevScrollLeft = wrapperEl ? wrapperEl.scrollLeft : 0;
+
     const today = todayIso();
     const days = getCalendarDays();
-    if (!calMobileDate || !days.some((d) => d.iso === calMobileDate)) {
-      calMobileDate = days.some((d) => d.iso === today) ? today : days[0].iso;
-    }
 
     const PX_PER_HOUR = CAL_ZOOM_STEPS[calZoomIdx] || 48;
     gridEl.style.setProperty('--cal-hour-px', `${PX_PER_HOUR}px`);
-    gridEl.className = `cal-grid mode-${calViewMode}`;
+    gridEl.className = 'cal-grid';
 
     const zoomLbl = document.getElementById('cal-zoom-label');
     if (zoomLbl) zoomLbl.textContent = `${Math.round((PX_PER_HOUR / 48) * 100)}%`;
 
-    document.querySelectorAll('[data-cal-mode]').forEach((b) => {
-      b.classList.toggle('active', b.dataset.calMode === calViewMode);
-    });
-
     const weekKey = getIsoWeekKey(days[0].dateObj);
     const rangeEl = document.getElementById('cal-range-label');
     if (rangeEl) {
-      rangeEl.textContent = days.length === 1
-        ? `${days[0].shortName}, ${days[0].label}`
-        : `${weekKey} (${days[0].label} – ${days[days.length - 1].label})`;
-    }
-
-    // Mobile day pills (only needed in week mode)
-    const pillsEl = document.getElementById('cal-mobile-pills');
-    if (pillsEl) {
-      pillsEl.classList.toggle('hidden', calViewMode !== 'week');
-      pillsEl.innerHTML = days.map((d) => {
-        const cls = [
-          'day-pill',
-          d.iso === today ? 'today' : '',
-          d.iso === calMobileDate ? 'selected' : ''
-        ].filter(Boolean).join(' ');
-        return `
-          <button type="button" class="${cls}" data-cal-day="${d.iso}">
-            <span>${d.shortName}</span>
-            <strong>${d.dayNum}</strong>
-          </button>`;
-      }).join('');
+      rangeEl.textContent = `${weekKey} (${days[0].label} – ${days[days.length - 1].label})`;
     }
 
     const START_HOUR = 6;
@@ -1426,7 +1375,7 @@
         ? `<div class="cal-now-line" style="top:${((nowMin - START_HOUR * 60) / 60) * PX_PER_HOUR}px;"></div>`
         : '';
 
-      const colCls = ['cal-day-col', (calViewMode !== 'week' || d.iso === calMobileDate) ? 'mobile-visible' : ''].filter(Boolean).join(' ');
+      const colCls = ['cal-day-col', d.iso === today ? 'is-today' : ''].filter(Boolean).join(' ');
       return `
         <div class="${colCls}">
           <div class="cal-col-header ${d.iso === today ? 'today' : ''}">
@@ -1444,6 +1393,20 @@
     }).join('');
 
     gridEl.innerHTML = timeColHtml + dayColsHtml;
+
+    if (wrapperEl) {
+      if (calNeedsScrollToToday) {
+        calNeedsScrollToToday = false;
+        requestAnimationFrame(() => {
+          const todayCol = gridEl.querySelector('.cal-day-col.is-today');
+          if (todayCol && wrapperEl.scrollWidth > wrapperEl.clientWidth) {
+            wrapperEl.scrollLeft = Math.max(0, todayCol.offsetLeft - 46);
+          }
+        });
+      } else {
+        wrapperEl.scrollLeft = prevScrollLeft;
+      }
+    }
   }
 
   function renderReflect() {
@@ -1564,6 +1527,7 @@
       v.classList.toggle('active', v.id === `view-${tabName}`);
     });
     if (tabName === 'calendar') {
+      if (calWeekOffset === 0) calNeedsScrollToToday = true;
       renderCalendar();
       loadCalendarEventsForWeek();
     }
@@ -1575,7 +1539,7 @@
     document.getElementById('event-modal-title').textContent = ev ? 'Termin bearbeiten' : 'Neuer Google-Kalender-Termin';
     document.getElementById('event-id-input').value = ev ? ev.id : '';
     document.getElementById('event-summary-input').value = ev ? ev.summary : '';
-    document.getElementById('event-date-input').value = (ev && ev.date) || calMobileDate || todayIso();
+    document.getElementById('event-date-input').value = (ev && ev.date) || todayIso();
     document.getElementById('event-start-input').value = (ev && ev.startTime) || '10:00';
     document.getElementById('event-end-input').value = (ev && ev.endTime) || '11:00';
     document.getElementById('event-desc-input').value = (ev && ev.description) || '';
@@ -1802,7 +1766,7 @@
     };
     const closeTaskModal = () => document.getElementById('task-modal').classList.add('hidden');
 
-    document.getElementById('open-new-task-modal-btn').addEventListener('click', () => openTaskModal(selectedMobileDate || todayIso()));
+    document.getElementById('open-new-task-modal-btn').addEventListener('click', () => openTaskModal(todayIso()));
     document.getElementById('add-pool-only-btn').addEventListener('click', () => openTaskModal(''));
     document.getElementById('close-task-btn').addEventListener('click', closeTaskModal);
     document.getElementById('close-task-backdrop').addEventListener('click', closeTaskModal);
@@ -1893,27 +1857,22 @@
     // Week navigation
     document.getElementById('week-prev-btn').addEventListener('click', () => {
       weekOffset -= 1;
-      selectedMobileDate = null;
+      planerNeedsScrollToToday = false;
+      const b = document.getElementById('week-board-container');
+      if (b) b.scrollLeft = 0;
       renderGoalsAndPool();
     });
     document.getElementById('week-next-btn').addEventListener('click', () => {
       weekOffset += 1;
-      selectedMobileDate = null;
+      planerNeedsScrollToToday = false;
+      const b = document.getElementById('week-board-container');
+      if (b) b.scrollLeft = 0;
       renderGoalsAndPool();
     });
     document.getElementById('week-today-btn').addEventListener('click', () => {
       weekOffset = 0;
-      selectedMobileDate = todayIso();
+      planerNeedsScrollToToday = true;
       renderGoalsAndPool();
-    });
-
-    // Mobile day pills
-    document.getElementById('mobile-day-pills').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-select-day]');
-      if (!btn) return;
-      selectedMobileDate = btn.dataset.selectDay;
-      document.getElementById('pool-task-date').value = selectedMobileDate;
-      renderWeekBoard();
     });
 
     // Shared click/change/drag delegation for Weekly Board + Pool
@@ -2060,14 +2019,7 @@
     document.getElementById('close-pick-btn').addEventListener('click', () => document.getElementById('pick-modal').classList.add('hidden'));
     document.getElementById('close-pick-backdrop').addEventListener('click', () => document.getElementById('pick-modal').classList.add('hidden'));
 
-    // Calendar Timeline views, zoom & Google Event CRUD
-    document.getElementById('cal-view-switch').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-cal-mode]');
-      if (!btn) return;
-      calViewMode = btn.dataset.calMode;
-      renderCalendar();
-      loadCalendarEventsForWeek();
-    });
+    // Calendar Timeline zoom, week navigation & Google Event CRUD
     document.getElementById('cal-zoom-in-btn').addEventListener('click', () => {
       if (calZoomIdx < CAL_ZOOM_STEPS.length - 1) {
         calZoomIdx += 1;
@@ -2081,31 +2033,26 @@
       }
     });
     document.getElementById('cal-prev-btn').addEventListener('click', () => {
-      if (calViewMode === 'week') calWeekOffset -= 1;
-      else calDayOffset -= (calViewMode === 'day' ? 1 : 3);
-      calMobileDate = null;
+      calWeekOffset -= 1;
+      calNeedsScrollToToday = false;
+      const w = document.getElementById('cal-wrapper');
+      if (w) w.scrollLeft = 0;
       renderCalendar();
       loadCalendarEventsForWeek();
     });
     document.getElementById('cal-next-btn').addEventListener('click', () => {
-      if (calViewMode === 'week') calWeekOffset += 1;
-      else calDayOffset += (calViewMode === 'day' ? 1 : 3);
-      calMobileDate = null;
+      calWeekOffset += 1;
+      calNeedsScrollToToday = false;
+      const w = document.getElementById('cal-wrapper');
+      if (w) w.scrollLeft = 0;
       renderCalendar();
       loadCalendarEventsForWeek();
     });
     document.getElementById('cal-today-btn').addEventListener('click', () => {
       calWeekOffset = 0;
-      calDayOffset = 0;
-      calMobileDate = todayIso();
+      calNeedsScrollToToday = true;
       renderCalendar();
       loadCalendarEventsForWeek();
-    });
-    document.getElementById('cal-mobile-pills').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-cal-day]');
-      if (!btn) return;
-      calMobileDate = btn.dataset.calDay;
-      renderCalendar();
     });
     document.getElementById('cal-new-event-btn').addEventListener('click', () => {
       if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn()) {
