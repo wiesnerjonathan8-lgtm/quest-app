@@ -291,6 +291,32 @@
     }
   }
 
+  function rolloverOverdueTasks() {
+    const today = todayIso();
+    let movedCount = 0;
+    for (const t of state.tasks) {
+      if (t.status === 'done') continue;
+      if (t.recurrence && t.recurrence !== 'none') continue;
+      if (t.scheduledDate && t.scheduledDate < today) {
+        t.scheduledDate = today;
+        movedCount += 1;
+        if (t.googleTaskId && window.QuestCloudSync && window.QuestCloudSync.isSignedIn()) {
+          window.QuestCloudSync.updateGoogleTask(t.googleTaskId, {
+            dueDate: today,
+            listId: t.googleTaskListId || '@default'
+          }).catch(() => {});
+        }
+      }
+    }
+    if (movedCount > 0) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      showToast(movedCount === 1
+        ? '1 unerledigte Aufgabe automatisch auf heute verschoben.'
+        : `${movedCount} unerledigte Aufgaben automatisch auf heute verschoben.`);
+    }
+    return movedCount;
+  }
+
   async function syncWithOneDrive(pushOnly = false) {
     if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn()) {
       const hasCfg = !!(loadSyncConfig().clientId);
@@ -299,19 +325,23 @@
     }
     setSyncUi('syncing', 'Synct...');
     try {
+      if (pushOnly) {
+        await window.QuestCloudSync.pushState(state);
+        setSyncUi('synced', 'Google Sync');
+        return;
+      }
       const remoteResult = await window.QuestCloudSync.pullAll(state);
       if (remoteResult.mergedState) {
         state = remoteResult.mergedState;
+        rolloverOverdueTasks();
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        if (!pushOnly) renderAll();
+        renderAll();
       }
       await window.QuestCloudSync.pushState(state);
       setSyncUi('synced', 'Google Sync');
-      if (!pushOnly) {
-        loadCalendarEventsForWeek();
-        loadHealthConnectData();
-        syncGoogleTasks();
-      }
+      loadCalendarEventsForWeek();
+      loadHealthConnectData();
+      syncGoogleTasks();
     } catch (err) {
       console.error('Google Drive Sync Error:', err);
       setSyncUi('error', navigator.onLine ? 'Sync-Fehler' : 'Offline');
@@ -2672,6 +2702,7 @@
 
   // --- Boot ---
   async function init() {
+    rolloverOverdueTasks();
     renderAll();
     bindEvents();
 
@@ -2686,25 +2717,10 @@
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
-    // Auto-sync when returning to tab / switching between phone & PC (no click needed while token active)
-    let lastAutoSyncAt = 0;
-    const triggerAutoSync = () => {
-      if (document.hidden) return;
-      if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn()) return;
-      const now = Date.now();
-      if (now - lastAutoSyncAt < 10000) return;
-      lastAutoSyncAt = now;
-      syncWithOneDrive(false);
-    };
-    window.addEventListener('focus', triggerAutoSync);
-    document.addEventListener('visibilitychange', triggerAutoSync);
-    setInterval(triggerAutoSync, 30000);
-
     const cfg = loadSyncConfig();
     if (window.QuestCloudSync && cfg.clientId) {
       await window.QuestCloudSync.init(cfg);
       if (window.QuestCloudSync.isSignedIn()) {
-        lastAutoSyncAt = Date.now();
         syncWithOneDrive(false);
       } else if (window.QuestCloudSync.wasConnected()) {
         setSyncUi('', 'Sync (1-Klick)');
