@@ -37,7 +37,7 @@
   let calMobileDate = null;
   let calendarEvents = loadCachedCalendarEvents();
   let healthData = loadCachedHealthData();
-  let otherTasksCollapsed = true;
+  let otherTasksCollapsed = false;
   let draggedSessionId = null;
 
   // --- Utilities ---
@@ -185,22 +185,53 @@
   }
 
   async function syncGoogleTasks() {
-    if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn() || !window.QuestCloudSync.fetchGoogleTasks) return;
+    if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn() || !window.QuestCloudSync.fetchAllGoogleTasks) return;
     try {
-      const gTasks = await window.QuestCloudSync.fetchGoogleTasks();
+      const { lists, tasks: gTasks } = await window.QuestCloudSync.fetchAllGoogleTasks();
       const deletedSet = new Set(state.deletedIds || []);
       let changed = false;
 
+      // Map Google Task Lists -> Quest Goals (except default "Meine Aufgaben" / "My Tasks")
+      const isDefaultListName = (name) => /^(meine aufgaben|my tasks|aufgaben|tasks)$/i.test((name || '').trim());
+      const listIdToGoalId = new Map();
+      const palette = ['#8ab4f8', '#81c995', '#fdd663', '#f28b82', '#c58af9', '#78d9ec'];
+
+      for (let i = 0; i < lists.length; i++) {
+        const list = lists[i];
+        if (!list.title || isDefaultListName(list.title)) continue;
+        let goal = state.goals.find(
+          (g) => g.googleTaskListId === list.id || g.title.trim().toLowerCase() === list.title.toLowerCase()
+        );
+        if (!goal && !deletedSet.has(`gtl-${list.id}`)) {
+          goal = {
+            id: uid('goal'),
+            googleTaskListId: list.id,
+            title: list.title,
+            weeklyTargetHours: 5,
+            period: 'week',
+            color: palette[i % palette.length]
+          };
+          state.goals.push(goal);
+          changed = true;
+        } else if (goal && goal.googleTaskListId !== list.id) {
+          goal.googleTaskListId = list.id;
+          changed = true;
+        }
+        if (goal) listIdToGoalId.set(list.id, goal.id);
+      }
+
       for (const gt of gTasks) {
         if (deletedSet.has(`gt-${gt.googleTaskId}`)) continue;
+        const mappedGoalId = listIdToGoalId.get(gt.googleTaskListId) || null;
         let existing = state.tasks.find((t) => t.googleTaskId === gt.googleTaskId);
         if (!existing) {
-          if (gt.completed) continue; // Don't flood with old already-completed Google Tasks
+          if (gt.completed) continue;
           state.tasks.push({
             id: uid('task'),
             googleTaskId: gt.googleTaskId,
+            googleTaskListId: gt.googleTaskListId,
             title: gt.title,
-            goalId: null,
+            goalId: mappedGoalId,
             status: 'backlog',
             scheduledDate: gt.dueDate || null,
             scheduledTime: '',
@@ -212,6 +243,8 @@
           });
           changed = true;
         } else {
+          if (existing.googleTaskListId !== gt.googleTaskListId) { existing.googleTaskListId = gt.googleTaskListId; changed = true; }
+          if (mappedGoalId && existing.goalId !== mappedGoalId) { existing.goalId = mappedGoalId; changed = true; }
           if (existing.title !== gt.title) { existing.title = gt.title; changed = true; }
           if (gt.dueDate && existing.scheduledDate !== gt.dueDate) { existing.scheduledDate = gt.dueDate; changed = true; }
           if (gt.completed && existing.status !== 'done') {
@@ -230,7 +263,7 @@
         renderAll();
       }
     } catch (err) {
-      console.warn('Google Tasks sync skipped (Tasks API aktivieren?):', err);
+      console.warn('Google Tasks sync skipped:', err);
     }
   }
 
@@ -479,7 +512,10 @@
       task.status = 'done';
       task.completedAt = new Date().toISOString();
       if (task.googleTaskId && window.QuestCloudSync && window.QuestCloudSync.isSignedIn()) {
-        window.QuestCloudSync.updateGoogleTask(task.googleTaskId, { completed: true });
+        window.QuestCloudSync.updateGoogleTask(task.googleTaskId, {
+          completed: true,
+          listId: task.googleTaskListId || '@default'
+        });
       }
       showToast('Task erledigt! Ab in die Done-Liste.');
     }
@@ -660,46 +696,61 @@
       }
     }
 
-    // Collapsible quick list of today's tasks & goals
+    // Expanded overview of today's tasks, tasks without date, and goals (with edit/delete)
     const todaysOpen = sortDayTasks(
-      state.tasks.filter((t) => taskAppearsOnDate(t, today) && !isTaskDoneOnDate(t, today))
+      state.tasks.filter((t) => taskAppearsOnDate(t, today) && !isTaskDoneOnDate(t, today)),
+      today
     );
-    const totalQuickItems = todaysOpen.length + state.goals.length;
+    const noDateOpen = state.tasks.filter((t) => t.status !== 'done' && !t.scheduledDate);
+    const totalQuickItems = todaysOpen.length + noDateOpen.length + state.goals.length;
     document.getElementById('other-tasks-count').textContent = String(totalQuickItems);
     document.getElementById('other-tasks-body').classList.toggle('collapsed', otherTasksCollapsed);
     document.getElementById('other-tasks-chevron').textContent = otherTasksCollapsed ? '▸' : '▾';
+
+    const renderFocusTaskRow = (t) => {
+      const goal = getGoal(t.goalId);
+      const color = getGoalColor(goal);
+      const isRunning = !!(state.activeTimer && state.activeTimer.taskId === t.id);
+      return `
+        <div class="priority-quest-card ${isRunning ? 'is-running' : ''}">
+          <div class="pq-top">
+            <div style="display:flex;align-items:flex-start;gap:8px;min-width:0;flex:1;">
+              <button type="button" class="btn-check-circle" data-home-task-done="${t.id}" title="Erledigt">✓</button>
+              <div class="pq-info">
+                <div class="pq-title" data-home-task-edit="${t.id}" style="cursor:pointer;">${escapeHtml(t.title)}</div>
+                <div class="pq-meta">
+                  <span class="area-dot" style="background:${color}"></span>
+                  ${t.scheduledTime ? `<span>${escapeHtml(t.scheduledTime)} Uhr</span>` : ''}
+                  ${t.estimatedMinutes ? `<span class="dur-badge">${t.estimatedMinutes}m</span>` : ''}
+                  ${t.recurrence && t.recurrence !== 'none' ? `<span class="recur-badge">${getRecurrenceLabel(t.recurrence)}</span>` : ''}
+                  ${t.googleTaskId ? `<span class="gtask-tag">Google Tasks</span>` : ''}
+                  <span>${escapeHtml(goal ? goal.title : 'Aufgabe')}</span>
+                </div>
+              </div>
+            </div>
+            <div class="pq-actions">
+              <button type="button" class="btn-micro play" data-home-task-play="${t.id}">${isRunning ? '⏸' : '▶'}</button>
+              <button type="button" class="btn-micro" data-home-task-edit="${t.id}" title="Bearbeiten">✎</button>
+              <button type="button" class="btn-micro" data-home-task-del="${t.id}" title="Löschen">✕</button>
+            </div>
+          </div>
+        </div>`;
+    };
 
     const otherBox = document.getElementById('home-other-list');
     let quickHtml = '';
     if (todaysOpen.length > 0) {
       quickHtml += `<div class="group-label">Heute im Planer</div>`;
-      quickHtml += todaysOpen.map((t) => {
-        const goal = getGoal(t.goalId);
-        const color = getGoalColor(goal);
-        const isRunning = !!(state.activeTimer && state.activeTimer.taskId === t.id);
-        return `
-          <div class="priority-quest-card ${isRunning ? 'is-running' : ''}">
-            <div class="pq-top">
-              <div class="pq-info">
-                <div class="pq-title">${escapeHtml(t.title)}</div>
-                <div class="pq-meta">
-                  <span class="area-dot" style="background:${color}"></span>
-                  ${t.scheduledTime ? `<span>${escapeHtml(t.scheduledTime)} Uhr</span>` : ''}
-                  ${t.recurrence && t.recurrence !== 'none' ? `<span class="recur-badge">${getRecurrenceLabel(t.recurrence)}</span>` : ''}
-                  <span>${escapeHtml(goal ? goal.title : 'Aufgabe')}</span>
-                </div>
-              </div>
-              <div class="pq-actions">
-                <button type="button" class="btn-micro play" data-home-task-play="${t.id}">${isRunning ? '⏸' : '▶'}</button>
-                <button type="button" class="btn-micro" data-home-task-done="${t.id}" title="Erledigt">✓</button>
-              </div>
-            </div>
-          </div>`;
-      }).join('');
+      quickHtml += todaysOpen.map(renderFocusTaskRow).join('');
+    }
+
+    if (noDateOpen.length > 0) {
+      quickHtml += `<div class="group-label">Ohne Datum</div>`;
+      quickHtml += noDateOpen.map(renderFocusTaskRow).join('');
     }
 
     if (state.goals.length > 0) {
-      quickHtml += `<div class="group-label">Ziele direkt starten</div>`;
+      quickHtml += `<div class="group-label">Ziele</div>`;
       quickHtml += state.goals.map((g) => {
         const color = getGoalColor(g);
         const hrs = getGoalPeriodSeconds(g) / 3600;
@@ -713,16 +764,22 @@
                 <div class="pq-meta">
                   <span class="area-dot" style="background:${color}"></span>
                   <span>${hrs.toFixed(1)} / ${g.weeklyTargetHours} h (${getGoalPeriodLabel(g.period)} · ${pct}%)</span>
+                  ${g.googleTaskListId ? `<span class="gtask-tag">Google Liste</span>` : ''}
                 </div>
               </div>
               <div class="pq-actions">
                 <button type="button" class="btn-micro play" data-start-goal="${g.id}">${isRunning ? '⏸' : '▶'}</button>
+                <button type="button" class="btn-micro" data-focus-edit-goal="${g.id}" title="Ziel bearbeiten">✎</button>
+                <button type="button" class="btn-micro" data-focus-del-goal="${g.id}" title="Ziel löschen">✕</button>
               </div>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill ${isRunning ? 'gold-fill' : ''}" style="width:${pct}%"></div>
             </div>
           </div>`;
       }).join('');
     }
-    otherBox.innerHTML = quickHtml || `<p class="hint-text">Keine weiteren Einträge.</p>`;
+    otherBox.innerHTML = quickHtml || `<p class="hint-text">Keine Einträge vorhanden.</p>`;
   }
 
   function renderDone() {
@@ -899,7 +956,7 @@
 
     // Day move options HTML
     const moveOptions = (currentIso) => {
-      let opts = `<option value="">Pool</option>`;
+      let opts = `<option value="">Ohne Datum</option>`;
       for (const d of days) {
         opts += `<option value="${d.iso}" ${d.iso === currentIso ? 'selected' : ''}>${d.shortName} ${d.dayNum}.</option>`;
       }
@@ -1474,6 +1531,26 @@
         startTimerForGoal(startGoal.dataset.startGoal);
         return;
       }
+      const editGoalBtn = e.target.closest('[data-focus-edit-goal]');
+      if (editGoalBtn) {
+        const g = getGoal(editGoalBtn.dataset.focusEditGoal);
+        if (g) openGoalsModalForEdit(g);
+        return;
+      }
+      const delGoalBtn = e.target.closest('[data-focus-del-goal]');
+      if (delGoalBtn) {
+        const g = getGoal(delGoalBtn.dataset.focusDelGoal);
+        if (!g || !confirm(`Ziel „${g.title}“ wirklich löschen?`)) return;
+        if (state.activeTimer && state.activeTimer.goalId === g.id) stopTimer(false);
+        if (state.pausedFocus && state.pausedFocus.goalId === g.id) state.pausedFocus = null;
+        if (g.googleTaskListId) markDeleted(`gtl-${g.googleTaskListId}`);
+        markDeleted(g.id);
+        state.goals = state.goals.filter((item) => item.id !== g.id);
+        saveState(true, true);
+        renderAll();
+        showToast('Ziel gelöscht.');
+        return;
+      }
       const playBtn = e.target.closest('[data-home-task-play]');
       if (playBtn) {
         startTimerForTask(playBtn.dataset.homeTaskPlay);
@@ -1482,6 +1559,30 @@
       const doneBtn = e.target.closest('[data-home-task-done]');
       if (doneBtn) {
         completeTaskById(doneBtn.dataset.homeTaskDone);
+        return;
+      }
+      const editTaskBtn = e.target.closest('[data-home-task-edit]');
+      if (editTaskBtn) {
+        const t = state.tasks.find((item) => item.id === editTaskBtn.dataset.homeTaskEdit);
+        if (t) openTaskModal(t.scheduledDate || '', t);
+        return;
+      }
+      const delTaskBtn = e.target.closest('[data-home-task-del]');
+      if (delTaskBtn) {
+        const delId = delTaskBtn.dataset.homeTaskDel;
+        const target = state.tasks.find((t) => t.id === delId);
+        if (state.activeTimer && state.activeTimer.taskId === delId) stopTimer(false);
+        if (state.pausedFocus && state.pausedFocus.taskId === delId) state.pausedFocus = null;
+        if (target && target.googleTaskId) {
+          markDeleted(`gt-${target.googleTaskId}`);
+          if (window.QuestCloudSync && window.QuestCloudSync.isSignedIn()) {
+            window.QuestCloudSync.deleteGoogleTask(target.googleTaskId, target.googleTaskListId || '@default');
+          }
+        }
+        markDeleted(delId);
+        state.tasks = state.tasks.filter((t) => t.id !== delId);
+        saveState(true, true);
+        renderAll();
       }
     });
 
@@ -1516,12 +1617,24 @@
       renderGoalsAndPool();
       document.getElementById('goals-modal').classList.remove('hidden');
     };
+    const openGoalsModalForEdit = (g) => {
+      openGoalsModal();
+      document.getElementById('edit-goal-id').value = g.id;
+      document.getElementById('new-goal-title').value = g.title;
+      document.getElementById('new-goal-hours').value = String(g.weeklyTargetHours || 5);
+      document.getElementById('new-goal-period').value = g.period || 'week';
+      document.getElementById('new-goal-color').value = getGoalColor(g);
+      document.getElementById('save-goal-submit-btn').textContent = 'Änderungen speichern';
+      document.getElementById('cancel-edit-goal-btn').classList.remove('hidden');
+      setTimeout(() => document.getElementById('new-goal-title').focus(), 40);
+    };
     const closeGoalsModal = () => {
       resetGoalForm();
       document.getElementById('goals-modal').classList.add('hidden');
     };
 
     document.getElementById('open-goals-modal-btn').addEventListener('click', openGoalsModal);
+    document.getElementById('focus-open-goals-btn').addEventListener('click', openGoalsModal);
     document.getElementById('close-goals-btn').addEventListener('click', closeGoalsModal);
     document.getElementById('close-goals-backdrop').addEventListener('click', closeGoalsModal);
     document.getElementById('cancel-edit-goal-btn').addEventListener('click', resetGoalForm);
@@ -1608,6 +1721,7 @@
 
     document.getElementById('open-new-task-modal-btn').addEventListener('click', () => openTaskModal(selectedMobileDate || todayIso()));
     document.getElementById('add-pool-only-btn').addEventListener('click', () => openTaskModal(''));
+    document.getElementById('focus-add-nodate-btn').addEventListener('click', () => openTaskModal(''));
     document.getElementById('close-task-btn').addEventListener('click', closeTaskModal);
     document.getElementById('close-task-backdrop').addEventListener('click', closeTaskModal);
     document.getElementById('cancel-task-btn').addEventListener('click', closeTaskModal);
@@ -1635,7 +1749,11 @@
           existing.estimatedMinutes = estimatedMinutes;
           existing.recurrence = recurrence;
           if (existing.googleTaskId && window.QuestCloudSync && window.QuestCloudSync.isSignedIn()) {
-            window.QuestCloudSync.updateGoogleTask(existing.googleTaskId, { title, dueDate: effectiveDate });
+            window.QuestCloudSync.updateGoogleTask(existing.googleTaskId, {
+              title,
+              dueDate: effectiveDate,
+              listId: existing.googleTaskListId || '@default'
+            });
           }
         }
         closeTaskModal();
@@ -1664,13 +1782,16 @@
       saveState();
       renderAll();
 
-      // Mirror non-recurring tasks to Google Tasks when connected
+      // Mirror non-recurring tasks to the matching Google Tasks list (goal -> list, or @default)
       if (recurrence === 'none' && window.QuestCloudSync && window.QuestCloudSync.isSignedIn() && window.QuestCloudSync.createGoogleTask) {
-        window.QuestCloudSync.createGoogleTask({ title, dueDate: effectiveDate }).then((created) => {
+        const linkedGoal = goalId ? getGoal(goalId) : null;
+        const targetListId = (linkedGoal && linkedGoal.googleTaskListId) ? linkedGoal.googleTaskListId : '@default';
+        window.QuestCloudSync.createGoogleTask({ title, dueDate: effectiveDate, listId: targetListId }).then((created) => {
           if (created && created.id) {
             newTask.googleTaskId = created.id;
+            newTask.googleTaskListId = created.listId || targetListId;
             saveState(true);
-            renderGoalsAndPool();
+            renderAll();
           }
         }).catch(() => {});
       }
@@ -1730,7 +1851,7 @@
         if (target && target.googleTaskId) {
           markDeleted(`gt-${target.googleTaskId}`);
           if (window.QuestCloudSync && window.QuestCloudSync.isSignedIn()) {
-            window.QuestCloudSync.deleteGoogleTask(target.googleTaskId);
+            window.QuestCloudSync.deleteGoogleTask(target.googleTaskId, target.googleTaskListId || '@default');
           }
         }
         markDeleted(delId);

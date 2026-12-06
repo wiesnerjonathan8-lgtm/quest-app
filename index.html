@@ -63,17 +63,21 @@
         <!-- Haupt-Fokus-Karte (Laufend ODER automatisch erkannter nächster Task) -->
         <div id="smart-focus-card" class="smart-focus-card"></div>
 
-        <!-- Kompakte Schnellauswahl: Heute geplant & Ziele (aufklappbar) -->
+        <!-- Übersicht: Heute, Ohne Datum & Ziele (standardmäßig aufgeklappt) -->
         <div class="quest-section" style="margin-top:16px;">
           <div class="quest-section-head">
             <button type="button" id="toggle-other-tasks-btn" class="collapse-toggle">
-              <span class="section-kicker" style="margin:0;">WEITERE HEUTIGE TASKS &amp; ZIELE</span>
+              <span class="section-kicker" style="margin:0;">AUFGABEN &amp; ZIELE</span>
               <span id="other-tasks-count" class="count-pill">0</span>
-              <span id="other-tasks-chevron" class="chevron">▸</span>
+              <span id="other-tasks-chevron" class="chevron">▾</span>
             </button>
-            <button id="home-manage-goals-btn" class="btn-link" style="font-size:0.8rem;">Zum Planer</button>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button type="button" id="focus-add-nodate-btn" class="btn btn-sm btn-secondary">+ Aufgabe</button>
+              <button type="button" id="focus-open-goals-btn" class="btn btn-sm btn-secondary">Ziele</button>
+              <button id="home-manage-goals-btn" class="btn-link" style="font-size:0.8rem;">Planer</button>
+            </div>
           </div>
-          <div id="other-tasks-body" class="other-tasks-body collapsed">
+          <div id="other-tasks-body" class="other-tasks-body">
             <div id="home-other-list" class="quest-cards-list"></div>
           </div>
         </div>
@@ -106,7 +110,7 @@
             <button id="week-next-btn" class="btn btn-sm btn-secondary" aria-label="Nächste Woche">▶</button>
           </div>
           <div class="week-nav">
-            <button id="add-pool-only-btn" class="btn btn-sm btn-secondary">Pool (<span id="pool-count-badge">0</span>)</button>
+            <button id="add-pool-only-btn" class="btn btn-sm btn-secondary">Ohne Datum (<span id="pool-count-badge">0</span>)</button>
             <button id="open-goals-modal-btn" class="btn btn-sm btn-secondary">Ziele</button>
             <button id="open-new-task-modal-btn" class="btn btn-sm btn-primary">+ Quest</button>
           </div>
@@ -118,10 +122,10 @@
         <!-- 7-Day Weekly Board -->
         <div id="week-board-container" class="week-board"></div>
 
-        <!-- Ungeplanter Pool (nur sichtbar wenn ungeplante Tasks existieren) -->
+        <!-- Aufgaben ohne Datum (nur sichtbar wenn welche existieren) -->
         <div class="card compact-card hidden" id="unscheduled-pool-card">
           <div class="card-head">
-            <h3>Ohne Tag (Pool)</h3>
+            <h3>Ohne Datum</h3>
           </div>
           <div id="pool-list-container" class="stack-list"></div>
         </div>
@@ -331,7 +335,7 @@
         </div>
         <div class="form-grid" style="grid-template-columns:1fr 1fr 0.8fr;">
           <label class="field-label">
-            <span>Datum (leer = Pool)</span>
+            <span>Datum (leer = Ohne Datum)</span>
             <input type="date" id="pool-task-date" />
           </label>
           <label class="field-label">

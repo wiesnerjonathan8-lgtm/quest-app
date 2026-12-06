@@ -413,46 +413,61 @@
     return { buffer, modifiedTime: file.modifiedTime, name: file.name };
   }
 
-  // --- Google Tasks API v1 (2-Wege-Sync mit Google Kalender "Meine Aufgaben") ---
-  async function fetchGoogleTasks() {
+  // --- Google Tasks API v1 (2-Wege-Sync für ALLE Listen <-> Quest-Ziele) ---
+  async function fetchGoogleTaskLists() {
     if (!isSignedIn()) return [];
-    const res = await driveFetch('https://tasks.googleapis.com/tasks/v1/lists/@default/tasks?showCompleted=true&showHidden=false&maxResults=100');
-    if (!res.ok) {
-      throw new Error(`Tasks API (${res.status})`);
-    }
+    const res = await driveFetch('https://tasks.googleapis.com/tasks/v1/users/@me/lists?maxResults=50');
+    if (!res.ok) throw new Error(`TaskLists API (${res.status})`);
     const data = await res.json();
-    return (data.items || [])
-      .filter((t) => !t.deleted && (t.title || '').trim())
-      .map((t) => ({
-        googleTaskId: t.id,
-        title: t.title.trim(),
-        notes: t.notes || '',
-        dueDate: t.due ? t.due.slice(0, 10) : null,
-        completed: t.status === 'completed',
-        updated: t.updated || ''
-      }));
+    return (data.items || []).map((l) => ({ id: l.id, title: (l.title || '').trim() }));
   }
 
-  async function createGoogleTask({ title, dueDate = null, notes = '' }) {
+  async function fetchAllGoogleTasks() {
+    if (!isSignedIn()) return { lists: [], tasks: [] };
+    const lists = await fetchGoogleTaskLists();
+    const allTasks = [];
+    for (const list of lists) {
+      const res = await driveFetch(`https://tasks.googleapis.com/tasks/v1/lists/${encodeURIComponent(list.id)}/tasks?showCompleted=true&showHidden=false&maxResults=100`);
+      if (!res.ok) continue;
+      const data = await res.json();
+      for (const t of data.items || []) {
+        if (t.deleted || !(t.title || '').trim()) continue;
+        allTasks.push({
+          googleTaskId: t.id,
+          googleTaskListId: list.id,
+          googleTaskListTitle: list.title,
+          title: t.title.trim(),
+          notes: t.notes || '',
+          dueDate: t.due ? t.due.slice(0, 10) : null,
+          completed: t.status === 'completed',
+          updated: t.updated || ''
+        });
+      }
+    }
+    return { lists, tasks: allTasks };
+  }
+
+  async function createGoogleTask({ title, dueDate = null, notes = '', listId = '@default' }) {
     if (!isSignedIn()) return null;
     const body = { title, notes };
     if (dueDate) body.due = `${dueDate}T00:00:00.000Z`;
-    const res = await driveFetch('https://tasks.googleapis.com/tasks/v1/lists/@default/tasks', {
+    const res = await driveFetch(`https://tasks.googleapis.com/tasks/v1/lists/${encodeURIComponent(listId || '@default')}/tasks`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
     if (!res.ok) return null;
-    return res.json();
+    const created = await res.json();
+    return { ...created, listId: listId || '@default' };
   }
 
-  async function updateGoogleTask(googleTaskId, { title, dueDate, completed }) {
+  async function updateGoogleTask(googleTaskId, { title, dueDate, completed, listId = '@default' }) {
     if (!isSignedIn() || !googleTaskId) return null;
     const body = {};
     if (title !== undefined) body.title = title;
     if (dueDate !== undefined) body.due = dueDate ? `${dueDate}T00:00:00.000Z` : null;
     if (completed !== undefined) body.status = completed ? 'completed' : 'needsAction';
-    const res = await driveFetch(`https://tasks.googleapis.com/tasks/v1/lists/@default/tasks/${encodeURIComponent(googleTaskId)}`, {
+    const res = await driveFetch(`https://tasks.googleapis.com/tasks/v1/lists/${encodeURIComponent(listId || '@default')}/tasks/${encodeURIComponent(googleTaskId)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
@@ -461,9 +476,9 @@
     return res.json();
   }
 
-  async function deleteGoogleTask(googleTaskId) {
+  async function deleteGoogleTask(googleTaskId, listId = '@default') {
     if (!isSignedIn() || !googleTaskId) return;
-    await driveFetch(`https://tasks.googleapis.com/tasks/v1/lists/@default/tasks/${encodeURIComponent(googleTaskId)}`, {
+    await driveFetch(`https://tasks.googleapis.com/tasks/v1/lists/${encodeURIComponent(listId || '@default')}/tasks/${encodeURIComponent(googleTaskId)}`, {
       method: 'DELETE'
     }).catch(() => {});
   }
@@ -482,7 +497,8 @@
     updateCalendarEvent,
     deleteCalendarEvent,
     fetchHealthConnectZip,
-    fetchGoogleTasks,
+    fetchGoogleTaskLists,
+    fetchAllGoogleTasks,
     createGoogleTask,
     updateGoogleTask,
     deleteGoogleTask
