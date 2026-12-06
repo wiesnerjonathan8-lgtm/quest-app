@@ -618,7 +618,7 @@
       }
     }
     saveState();
-    switchTab('focus');
+    switchTab('goals');
     renderAll();
   }
 
@@ -707,13 +707,6 @@
     const today = todayIso();
     const weekKey = getIsoWeekKey();
 
-    const dateTitle = document.getElementById('home-date-title');
-    if (dateTitle) {
-      dateTitle.textContent = new Date().toLocaleDateString('de-DE', {
-        weekday: 'long', day: 'numeric', month: 'long'
-      });
-    }
-
     let todaySecs = getDayLoggedSeconds(today);
     let weekSecs = state.timeEntries
       .filter((e) => isSameIsoWeek(e.startedAt, weekKey))
@@ -733,186 +726,142 @@
     document.getElementById('home-week-time').textContent = `${formatHours(weekSecs)} / ${weekGoalsTarget}h Woche`;
     document.getElementById('home-week-bar').style.width = `${weekPct}%`;
 
-    // Main Smart Focus Card
+    // Compact Live Focus Bar at top of Planer
     const cardEl = document.getElementById('smart-focus-card');
     if (state.activeTimer) {
       const liveSec = Math.max(0, Math.floor((Date.now() - state.activeTimer.startedAt) / 1000));
       const task = state.activeTimer.taskId ? state.tasks.find((t) => t.id === state.activeTimer.taskId) : null;
       const goal = getGoal(state.activeTimer.goalId || (task && task.goalId));
-      const color = goal ? getGoalColor(goal) : '#fbbf24';
+      const color = goal ? getGoalColor(goal) : '#8ab4f8';
       const title = state.activeTimer.title || (task ? task.title : (goal ? goal.title : 'Quest'));
       const subText = goal
         ? `${goal.title} · ${(getGoalPeriodSeconds(goal) / 3600).toFixed(1)} / ${goal.weeklyTargetHours} h (${getGoalPeriodLabel(goal.period)})`
-        : 'Aktive Fokus-Session';
+        : 'Aktiver Fokus läuft';
 
-      cardEl.className = 'smart-focus-card is-running';
+      cardEl.className = 'smart-focus-bar is-running';
       cardEl.innerHTML = `
-        <div class="smart-badge running"><span class="area-dot" style="background:${color}"></span>Aktiver Fokus läuft</div>
-        <h2 class="smart-title">${escapeHtml(title)}</h2>
-        <div class="smart-sub">${escapeHtml(subText)}</div>
-        <div class="smart-clock running" id="live-smart-clock">${formatHMS(liveSec)}</div>
-        <div class="smart-controls">
-          <button type="button" class="btn btn-secondary btn-lg" data-focus-stop="1">⏸ Pause</button>
-          ${task ? `<button type="button" class="btn btn-success btn-lg" data-focus-complete="${task.id}">✓ Erledigt</button>` : ''}
+        <div class="focus-bar-info">
+          <span class="area-dot" style="background:${color};width:10px;height:10px;"></span>
+          <div>
+            <div class="focus-bar-title">${escapeHtml(title)}</div>
+            <div class="focus-bar-sub">${escapeHtml(subText)}</div>
+          </div>
+        </div>
+        <div class="focus-bar-right">
+          <span class="focus-bar-clock" id="live-smart-clock">${formatHMS(liveSec)}</span>
+          <button type="button" class="btn btn-sm btn-secondary" data-focus-stop="1">⏸ Pause</button>
+          ${task ? `<button type="button" class="btn btn-sm btn-success" data-focus-complete="${task.id}">✓ Erledigt</button>` : ''}
         </div>`;
     } else if (state.pausedFocus) {
       const pf = state.pausedFocus;
       const task = pf.taskId ? state.tasks.find((t) => t.id === pf.taskId && t.status !== 'done') : null;
       const goal = pf.goalId ? getGoal(pf.goalId) : (task ? getGoal(task.goalId) : null);
-      if (!task && !goal) {
-        state.pausedFocus = null;
-      }
+      if (!task && !goal) state.pausedFocus = null;
       if (state.pausedFocus) {
-        const color = goal ? getGoalColor(goal) : '#6366f1';
+        const color = goal ? getGoalColor(goal) : '#8ab4f8';
         const title = task ? task.title : (goal ? goal.title : pf.title);
         const loggedSec = task ? getTaskLoggedSeconds(task.id) : (goal ? getGoalPeriodSeconds(goal) : 0);
-        const subText = goal
-          ? `${goal.title} · ${(getGoalPeriodSeconds(goal) / 3600).toFixed(1)} / ${goal.weeklyTargetHours} h (${getGoalPeriodLabel(goal.period)})`
-          : 'Pausierte Fokus-Session';
-        cardEl.className = 'smart-focus-card';
+        cardEl.className = 'smart-focus-bar';
         cardEl.innerHTML = `
-          <div class="smart-badge"><span class="area-dot" style="background:${color}"></span>Pausiert</div>
-          <h2 class="smart-title">${escapeHtml(title)}</h2>
-          <div class="smart-sub">${escapeHtml(subText)}</div>
-          <div class="smart-clock">${formatHMS(loggedSec)}</div>
-          <div class="smart-controls">
-            ${task
-              ? `<button type="button" class="btn btn-primary btn-xl" data-home-task-play="${task.id}">▶ Weiter</button>
-                 <button type="button" class="btn btn-success btn-xl" data-home-task-done="${task.id}">✓ Erledigt</button>`
-              : `<button type="button" class="btn btn-primary btn-xl" data-start-goal="${goal.id}">▶ Weiter</button>`}
+          <div class="focus-bar-info">
+            <span class="area-dot" style="background:${color};width:10px;height:10px;"></span>
+            <div>
+              <div class="focus-bar-title">${escapeHtml(title)} <span class="recur-badge">Pausiert</span></div>
+              <div class="focus-bar-sub">Bisher: ${formatHMS(loggedSec)}</div>
+            </div>
           </div>
-          <div style="margin-top:14px;">
-            <button type="button" class="btn-link" data-clear-paused="1">Andere Quest anzeigen</button>
+          <div class="focus-bar-right">
+            ${task
+              ? `<button type="button" class="btn btn-sm btn-primary" data-home-task-play="${task.id}">▶ Weiter</button>
+                 <button type="button" class="btn btn-sm btn-success" data-home-task-done="${task.id}">✓ Erledigt</button>`
+              : `<button type="button" class="btn btn-sm btn-primary" data-start-goal="${goal.id}">▶ Weiter</button>`}
+            <button type="button" class="btn btn-sm btn-secondary" data-clear-paused="1" title="Vorschlag zeigen">✕</button>
           </div>`;
       }
     }
     if (!state.activeTimer && !state.pausedFocus) {
       const suggestion = getSmartFocusSuggestion();
-      cardEl.className = 'smart-focus-card';
+      cardEl.className = 'smart-focus-bar';
       if (!suggestion) {
         cardEl.innerHTML = `
-          <div class="smart-badge">Bereit</div>
-          <h2 class="smart-title">Noch nichts für heute geplant</h2>
-          <div class="smart-sub">Lege im Planer deine erste Quest oder ein Ziel an.</div>
-          <div class="smart-controls">
-            <button type="button" class="btn btn-primary btn-lg" data-go-planer="1">Zum Planer</button>
+          <div class="focus-bar-info">
+            <div>
+              <div class="focus-bar-title">Bereit für deine nächste Quest</div>
+              <div class="focus-bar-sub">Wähle unten eine Aufgabe oder starte ein Ziel direkt.</div>
+            </div>
           </div>`;
       } else if (suggestion.kind === 'task') {
         const t = suggestion.task;
         const goal = getGoal(t.goalId);
         const color = getGoalColor(goal);
-        const goalInfo = goal ? `${goal.title} · ${(getGoalPeriodSeconds(goal) / 3600).toFixed(1)} / ${goal.weeklyTargetHours} h (${getGoalPeriodLabel(goal.period)})` : 'Geplante Aufgabe';
         cardEl.innerHTML = `
-          <div class="smart-badge"><span class="area-dot" style="background:${color}"></span>${escapeHtml(suggestion.badge)}</div>
-          <h2 class="smart-title">${escapeHtml(t.title)}</h2>
-          <div class="smart-sub">${escapeHtml(goalInfo)}</div>
-          <div class="smart-controls">
-            <button type="button" class="btn btn-primary btn-xl" data-home-task-play="${t.id}">▶ Jetzt starten</button>
-            <button type="button" class="btn btn-success btn-xl" data-home-task-done="${t.id}">✓ Erledigt</button>
+          <div class="focus-bar-info">
+            <span class="area-dot" style="background:${color};width:10px;height:10px;"></span>
+            <div>
+              <div class="focus-bar-title">${escapeHtml(t.title)}</div>
+              <div class="focus-bar-sub">${escapeHtml(suggestion.badge)}${goal ? ' · ' + escapeHtml(goal.title) : ''}</div>
+            </div>
+          </div>
+          <div class="focus-bar-right">
+            <button type="button" class="btn btn-sm btn-primary" data-home-task-play="${t.id}">▶ Start</button>
+            <button type="button" class="btn btn-sm btn-success" data-home-task-done="${t.id}">✓ Erledigt</button>
           </div>`;
       } else {
         const g = suggestion.goal;
         const color = getGoalColor(g);
         const hrs = getGoalPeriodSeconds(g) / 3600;
         cardEl.innerHTML = `
-          <div class="smart-badge"><span class="area-dot" style="background:${color}"></span>${escapeHtml(suggestion.badge)}</div>
-          <h2 class="smart-title">${escapeHtml(g.title)}</h2>
-          <div class="smart-sub">${hrs.toFixed(1)} / ${g.weeklyTargetHours} h (${getGoalPeriodLabel(g.period)})</div>
-          <div class="smart-controls">
-            <button type="button" class="btn btn-primary btn-xl" data-start-goal="${g.id}">▶ Ziel direkt starten</button>
+          <div class="focus-bar-info">
+            <span class="area-dot" style="background:${color};width:10px;height:10px;"></span>
+            <div>
+              <div class="focus-bar-title">${escapeHtml(g.title)}</div>
+              <div class="focus-bar-sub">${hrs.toFixed(1)} / ${g.weeklyTargetHours} h (${getGoalPeriodLabel(g.period)})</div>
+            </div>
+          </div>
+          <div class="focus-bar-right">
+            <button type="button" class="btn btn-sm btn-primary" data-start-goal="${g.id}">▶ Ziel starten</button>
           </div>`;
       }
     }
 
-    // Expanded overview of today's tasks, tasks without date, and goals (with edit/delete)
-    const todaysOpen = sortDayTasks(
-      state.tasks.filter((t) => taskAppearsOnDate(t, today) && !isTaskDoneOnDate(t, today)),
-      today
-    );
-    const noDateOpen = state.tasks.filter((t) => t.status !== 'done' && !t.scheduledDate);
-    const totalQuickItems = todaysOpen.length + noDateOpen.length + state.goals.length;
-    document.getElementById('other-tasks-count').textContent = String(totalQuickItems);
+    // Compact Goals Strip right inside Planer
+    document.getElementById('other-tasks-count').textContent = String(state.goals.length);
     document.getElementById('other-tasks-body').classList.toggle('collapsed', otherTasksCollapsed);
     document.getElementById('other-tasks-chevron').textContent = otherTasksCollapsed ? '▸' : '▾';
 
-    const renderFocusTaskRow = (t) => {
-      const goal = getGoal(t.goalId);
-      const color = getGoalColor(goal);
-      const isRunning = !!(state.activeTimer && state.activeTimer.taskId === t.id);
-      return `
-        <div class="priority-quest-card ${isRunning ? 'is-running' : ''}">
-          <div class="pq-top">
-            <div style="display:flex;align-items:flex-start;gap:8px;min-width:0;flex:1;">
-              <button type="button" class="btn-check-circle" data-home-task-done="${t.id}" title="Erledigt">✓</button>
-              <div class="pq-info">
-                <div class="pq-title" data-home-task-edit="${t.id}" style="cursor:pointer;">${escapeHtml(t.title)}</div>
-                <div class="pq-meta">
-                  <span class="area-dot" style="background:${color}"></span>
-                  ${t.scheduledTime ? `<span>${escapeHtml(t.scheduledTime)} Uhr</span>` : ''}
-                  ${t.estimatedMinutes ? `<span class="dur-badge">${t.estimatedMinutes}m</span>` : ''}
-                  ${t.recurrence && t.recurrence !== 'none' ? `<span class="recur-badge">${getRecurrenceLabel(t.recurrence)}</span>` : ''}
-                  ${t.googleTaskId ? `<span class="gtask-tag">Google Tasks</span>` : ''}
-                  <span>${escapeHtml(goal ? goal.title : 'Aufgabe')}</span>
+    const goalsGrid = document.getElementById('planer-goals-grid');
+    if (goalsGrid) {
+      if (state.goals.length === 0) {
+        goalsGrid.innerHTML = `<p class="hint-text">Noch keine Ziele angelegt.</p>`;
+      } else {
+        goalsGrid.innerHTML = state.goals.map((g) => {
+          const color = getGoalColor(g);
+          const hrs = getGoalPeriodSeconds(g) / 3600;
+          const pct = Math.min(100, Math.round((hrs / (g.weeklyTargetHours || 1)) * 100));
+          const isRunning = !!(state.activeTimer && !state.activeTimer.taskId && state.activeTimer.goalId === g.id);
+          return `
+            <div class="priority-quest-card ${isRunning ? 'is-running' : ''}">
+              <div class="pq-top">
+                <div class="pq-info">
+                  <div class="pq-title">${escapeHtml(g.title)}</div>
+                  <div class="pq-meta">
+                    <span class="area-dot" style="background:${color}"></span>
+                    <span>${hrs.toFixed(1)} / ${g.weeklyTargetHours} h (${getGoalPeriodLabel(g.period)} · ${pct}%)</span>
+                  </div>
+                </div>
+                <div class="pq-actions">
+                  <button type="button" class="btn-micro play" data-start-goal="${g.id}">${isRunning ? '⏸' : '▶'}</button>
+                  <button type="button" class="btn-micro" data-focus-edit-goal="${g.id}" title="Ziel bearbeiten">✎</button>
+                  <button type="button" class="btn-micro" data-focus-del-goal="${g.id}" title="Ziel löschen">✕</button>
                 </div>
               </div>
-            </div>
-            <div class="pq-actions">
-              <button type="button" class="btn-micro play" data-home-task-play="${t.id}">${isRunning ? '⏸' : '▶'}</button>
-              <button type="button" class="btn-micro" data-home-task-edit="${t.id}" title="Bearbeiten">✎</button>
-              <button type="button" class="btn-micro" data-home-task-del="${t.id}" title="Löschen">✕</button>
-            </div>
-          </div>
-        </div>`;
-    };
-
-    const otherBox = document.getElementById('home-other-list');
-    let quickHtml = '';
-
-    // 1. Ziele ganz oben (Priorität)
-    if (state.goals.length > 0) {
-      quickHtml += `<div class="group-label">Ziele</div>`;
-      quickHtml += state.goals.map((g) => {
-        const color = getGoalColor(g);
-        const hrs = getGoalPeriodSeconds(g) / 3600;
-        const pct = Math.min(100, Math.round((hrs / (g.weeklyTargetHours || 1)) * 100));
-        const isRunning = !!(state.activeTimer && !state.activeTimer.taskId && state.activeTimer.goalId === g.id);
-        return `
-          <div class="priority-quest-card ${isRunning ? 'is-running' : ''}">
-            <div class="pq-top">
-              <div class="pq-info">
-                <div class="pq-title">${escapeHtml(g.title)}</div>
-                <div class="pq-meta">
-                  <span class="area-dot" style="background:${color}"></span>
-                  <span>${hrs.toFixed(1)} / ${g.weeklyTargetHours} h (${getGoalPeriodLabel(g.period)} · ${pct}%)</span>
-                  ${g.googleTaskListId ? `<span class="gtask-tag">Google Liste</span>` : ''}
-                </div>
+              <div class="progress-track">
+                <div class="progress-fill ${isRunning ? 'gold-fill' : ''}" style="width:${pct}%"></div>
               </div>
-              <div class="pq-actions">
-                <button type="button" class="btn-micro play" data-start-goal="${g.id}">${isRunning ? '⏸' : '▶'}</button>
-                <button type="button" class="btn-micro" data-focus-edit-goal="${g.id}" title="Ziel bearbeiten">✎</button>
-                <button type="button" class="btn-micro" data-focus-del-goal="${g.id}" title="Ziel löschen">✕</button>
-              </div>
-            </div>
-            <div class="progress-track">
-              <div class="progress-fill ${isRunning ? 'gold-fill' : ''}" style="width:${pct}%"></div>
-            </div>
-          </div>`;
-      }).join('');
+            </div>`;
+        }).join('');
+      }
     }
-
-    // 2. Heute im Planer
-    if (todaysOpen.length > 0) {
-      quickHtml += `<div class="group-label">Heute im Planer</div>`;
-      quickHtml += todaysOpen.map(renderFocusTaskRow).join('');
-    }
-
-    // 3. Ohne Datum
-    if (noDateOpen.length > 0) {
-      quickHtml += `<div class="group-label">Ohne Datum</div>`;
-      quickHtml += noDateOpen.map(renderFocusTaskRow).join('');
-    }
-
-    otherBox.innerHTML = quickHtml || `<p class="hint-text">Keine Einträge vorhanden.</p>`;
   }
 
   function renderDone() {
@@ -1661,7 +1610,7 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    // Smart Focus Card + Collapsible Quick List
+    // Live Focus Bar & Goals Strip inside Planer
     document.getElementById('smart-focus-card').addEventListener('click', (e) => {
       if (e.target.closest('[data-focus-stop]')) { stopTimer(true); return; }
       if (e.target.closest('[data-clear-paused]')) { state.pausedFocus = null; saveState(); renderFocus(); return; }
@@ -1673,16 +1622,14 @@
       if (doneTask) { completeTaskById(doneTask.dataset.homeTaskDone); return; }
       const startGoal = e.target.closest('[data-start-goal]');
       if (startGoal) { startTimerForGoal(startGoal.dataset.startGoal); return; }
-      if (e.target.closest('[data-go-planer]')) { switchTab('goals'); }
     });
 
-    document.getElementById('home-manage-goals-btn').addEventListener('click', () => switchTab('goals'));
     document.getElementById('toggle-other-tasks-btn').addEventListener('click', () => {
       otherTasksCollapsed = !otherTasksCollapsed;
       renderFocus();
     });
 
-    document.getElementById('home-other-list').addEventListener('click', (e) => {
+    document.getElementById('planer-goals-grid').addEventListener('click', (e) => {
       const startGoal = e.target.closest('[data-start-goal]');
       if (startGoal) {
         startTimerForGoal(startGoal.dataset.startGoal);
@@ -1706,40 +1653,6 @@
         saveState(true, true);
         renderAll();
         showToast('Ziel gelöscht.');
-        return;
-      }
-      const playBtn = e.target.closest('[data-home-task-play]');
-      if (playBtn) {
-        startTimerForTask(playBtn.dataset.homeTaskPlay);
-        return;
-      }
-      const doneBtn = e.target.closest('[data-home-task-done]');
-      if (doneBtn) {
-        completeTaskById(doneBtn.dataset.homeTaskDone);
-        return;
-      }
-      const editTaskBtn = e.target.closest('[data-home-task-edit]');
-      if (editTaskBtn) {
-        const t = state.tasks.find((item) => item.id === editTaskBtn.dataset.homeTaskEdit);
-        if (t) openTaskModal(t.scheduledDate || '', t);
-        return;
-      }
-      const delTaskBtn = e.target.closest('[data-home-task-del]');
-      if (delTaskBtn) {
-        const delId = delTaskBtn.dataset.homeTaskDel;
-        const target = state.tasks.find((t) => t.id === delId);
-        if (state.activeTimer && state.activeTimer.taskId === delId) stopTimer(false);
-        if (state.pausedFocus && state.pausedFocus.taskId === delId) state.pausedFocus = null;
-        if (target && target.googleTaskId) {
-          markDeleted(`gt-${target.googleTaskId}`);
-          if (window.QuestCloudSync && window.QuestCloudSync.isSignedIn()) {
-            window.QuestCloudSync.deleteGoogleTask(target.googleTaskId, target.googleTaskListId || '@default');
-          }
-        }
-        markDeleted(delId);
-        state.tasks = state.tasks.filter((t) => t.id !== delId);
-        saveState(true, true);
-        renderAll();
       }
     });
 
@@ -1791,7 +1704,6 @@
     };
 
     document.getElementById('open-goals-modal-btn').addEventListener('click', openGoalsModal);
-    document.getElementById('focus-open-goals-btn').addEventListener('click', openGoalsModal);
     document.getElementById('close-goals-btn').addEventListener('click', closeGoalsModal);
     document.getElementById('close-goals-backdrop').addEventListener('click', closeGoalsModal);
     document.getElementById('cancel-edit-goal-btn').addEventListener('click', resetGoalForm);
@@ -1802,7 +1714,7 @@
       if (startBtn) {
         startTimerForGoal(startBtn.dataset.startGoal);
         closeGoalsModal();
-        switchTab('focus');
+        switchTab('goals');
         return;
       }
       const editBtn = e.target.closest('[data-edit-goal-id]');
@@ -1892,7 +1804,6 @@
 
     document.getElementById('open-new-task-modal-btn').addEventListener('click', () => openTaskModal(selectedMobileDate || todayIso()));
     document.getElementById('add-pool-only-btn').addEventListener('click', () => openTaskModal(''));
-    document.getElementById('focus-add-nodate-btn').addEventListener('click', () => openTaskModal(''));
     document.getElementById('close-task-btn').addEventListener('click', closeTaskModal);
     document.getElementById('close-task-backdrop').addEventListener('click', closeTaskModal);
     document.getElementById('cancel-task-btn').addEventListener('click', closeTaskModal);
@@ -2575,7 +2486,7 @@
       const matchedGoal = state.goals.find((g) => g.title.toLowerCase().includes(query));
       if (matchedGoal) {
         startTimerForGoal(matchedGoal.id);
-        switchTab('focus');
+        switchTab('goals');
         showToast(`Ziel gestartet: ${matchedGoal.title}`);
         return;
       }

@@ -618,12 +618,91 @@ input:focus, select:focus, textarea:focus {
   align-items: start;
 }
 
+.planer-focus-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.smart-focus-bar {
+  flex: 1 1 420px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.smart-focus-bar.is-running {
+  border-color: var(--accent);
+  background: rgba(0, 74, 119, 0.22);
+}
+
+.focus-bar-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.focus-bar-title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  word-break: break-word;
+}
+
+.focus-bar-sub {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.focus-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.focus-bar-clock {
+  font-variant-numeric: tabular-nums;
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--accent);
+  min-width: 78px;
+  text-align: right;
+}
+
+.planer-meter {
+  flex: 0 1 250px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+}
+
+.planer-goals-section {
+  margin-bottom: 12px;
+}
+
+.planer-goals-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px;
+}
+
 .day-col {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 9px;
-  min-height: calc(100dvh - 185px);
+  min-height: 280px;
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -1017,7 +1096,7 @@ input:focus, select:focus, textarea:focus {
   background: #1e1f20;
   border-top: 1px solid var(--border);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
   z-index: 30;
 }

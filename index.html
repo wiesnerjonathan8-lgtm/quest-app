@@ -45,11 +45,12 @@
 
     <!-- Main Content Views -->
     <main class="main-content">
-      <!-- TAB 1: FOKUS -->
-      <section id="view-focus" class="view active">
-        <div class="compact-toolbar">
-          <h1 id="home-date-title" class="toolbar-title">Heute</h1>
-          <div class="home-week-meter">
+      <!-- TAB 1: PLANER + LIVE-FOKUS (alles in einer Ansicht) -->
+      <section id="view-goals" class="view view-wide active">
+        <!-- Kompakte Live-Fokus-Leiste (Timer + Tages-/Wochenfortschritt) -->
+        <div class="planer-focus-wrap">
+          <div id="smart-focus-card" class="smart-focus-bar"></div>
+          <div class="home-week-meter planer-meter">
             <div class="home-meter-top">
               <strong id="home-today-time">0h 00m heute</strong>
               <span id="home-week-time">0.0 / 0h Woche</span>
@@ -60,26 +61,47 @@
           </div>
         </div>
 
-        <!-- Haupt-Fokus-Karte (Laufend ODER automatisch erkannter nächster Task) -->
-        <div id="smart-focus-card" class="smart-focus-card"></div>
-
-        <!-- Übersicht: Heute, Ohne Datum & Ziele (standardmäßig aufgeklappt) -->
-        <div class="quest-section" style="margin-top:16px;">
-          <div class="quest-section-head">
+        <!-- Kompakte Ziele-Leiste (direkt startbar, bearbeitbar & zuklappbar) -->
+        <div class="planer-goals-section">
+          <div class="quest-section-head" style="margin-bottom:6px;">
             <button type="button" id="toggle-other-tasks-btn" class="collapse-toggle">
-              <span class="section-kicker" style="margin:0;">AUFGABEN &amp; ZIELE</span>
+              <span class="section-kicker" style="margin:0;">ZIELE</span>
               <span id="other-tasks-count" class="count-pill">0</span>
               <span id="other-tasks-chevron" class="chevron">▾</span>
             </button>
-            <div style="display:flex;gap:8px;align-items:center;">
-              <button type="button" id="focus-add-nodate-btn" class="btn btn-sm btn-secondary">+ Aufgabe</button>
-              <button type="button" id="focus-open-goals-btn" class="btn btn-sm btn-secondary">Ziele</button>
-              <button id="home-manage-goals-btn" class="btn-link" style="font-size:0.8rem;">Planer</button>
-            </div>
+            <button type="button" id="open-goals-modal-btn" class="btn btn-sm btn-secondary">+ Ziel</button>
           </div>
           <div id="other-tasks-body" class="other-tasks-body">
-            <div id="home-other-list" class="quest-cards-list"></div>
+            <div id="planer-goals-grid" class="planer-goals-grid"></div>
           </div>
+        </div>
+
+        <!-- Wochen-Toolbar -->
+        <div class="compact-toolbar">
+          <div class="week-nav">
+            <button id="week-prev-btn" class="btn btn-sm btn-secondary" aria-label="Vorherige Woche">◀</button>
+            <button id="week-today-btn" class="btn btn-sm btn-secondary">Heute</button>
+            <span id="week-range-label" class="week-range-label">KW</span>
+            <button id="week-next-btn" class="btn btn-sm btn-secondary" aria-label="Nächste Woche">▶</button>
+          </div>
+          <div class="week-nav">
+            <button id="add-pool-only-btn" class="btn btn-sm btn-secondary">Ohne Datum (<span id="pool-count-badge">0</span>)</button>
+            <button id="open-new-task-modal-btn" class="btn btn-sm btn-primary">+ Quest</button>
+          </div>
+        </div>
+
+        <!-- Mobile Day Picker (Mo-So Pills) -->
+        <div id="mobile-day-pills" class="mobile-day-pills"></div>
+
+        <!-- 7-Day Weekly Board -->
+        <div id="week-board-container" class="week-board"></div>
+
+        <!-- Aufgaben ohne Datum (nur sichtbar wenn welche existieren) -->
+        <div class="card compact-card hidden" id="unscheduled-pool-card">
+          <div class="card-head">
+            <h3>Ohne Datum</h3>
+          </div>
+          <div id="pool-list-container" class="stack-list"></div>
         </div>
       </section>
 
@@ -98,37 +120,6 @@
           </div>
         </div>
         <div id="done-list-container" class="stack-list"></div>
-      </section>
-
-      <!-- TAB 3: PLANER -->
-      <section id="view-goals" class="view view-wide">
-        <div class="compact-toolbar">
-          <div class="week-nav">
-            <button id="week-prev-btn" class="btn btn-sm btn-secondary" aria-label="Vorherige Woche">◀</button>
-            <button id="week-today-btn" class="btn btn-sm btn-secondary">Heute</button>
-            <span id="week-range-label" class="week-range-label">KW</span>
-            <button id="week-next-btn" class="btn btn-sm btn-secondary" aria-label="Nächste Woche">▶</button>
-          </div>
-          <div class="week-nav">
-            <button id="add-pool-only-btn" class="btn btn-sm btn-secondary">Ohne Datum (<span id="pool-count-badge">0</span>)</button>
-            <button id="open-goals-modal-btn" class="btn btn-sm btn-secondary">Ziele</button>
-            <button id="open-new-task-modal-btn" class="btn btn-sm btn-primary">+ Quest</button>
-          </div>
-        </div>
-
-        <!-- Mobile Day Picker (Mo-So Pills) -->
-        <div id="mobile-day-pills" class="mobile-day-pills"></div>
-
-        <!-- 7-Day Weekly Board -->
-        <div id="week-board-container" class="week-board"></div>
-
-        <!-- Aufgaben ohne Datum (nur sichtbar wenn welche existieren) -->
-        <div class="card compact-card hidden" id="unscheduled-pool-card">
-          <div class="card-head">
-            <h3>Ohne Datum</h3>
-          </div>
-          <div id="pool-list-container" class="stack-list"></div>
-        </div>
       </section>
 
       <!-- TAB 3B: KALENDER -->
@@ -221,13 +212,9 @@
       </section>
     </main>
 
-    <!-- Bottom Navigation (Mobile-First, 5 Tabs) -->
-    <nav class="bottom-nav bottom-nav-5" aria-label="Hauptnavigation">
-      <button class="nav-item active" data-tab="focus">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg>
-        <span>Fokus</span>
-      </button>
-      <button class="nav-item" data-tab="goals">
+    <!-- Bottom Navigation (Mobile-First, 4 Tabs) -->
+    <nav class="bottom-nav bottom-nav-4" aria-label="Hauptnavigation">
+      <button class="nav-item active" data-tab="goals">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
         <span>Planer</span>
       </button>
