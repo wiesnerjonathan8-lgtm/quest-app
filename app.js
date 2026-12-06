@@ -2,7 +2,8 @@
   const STORAGE_KEY = 'quest_app_state_v1';
   const SYNC_CONFIG_KEY = 'quest_onedrive_config_v1';
   const GCAL_CACHE_KEY = 'quest_gcal_cache_v1';
-  const HEALTH_CACHE_KEY = 'quest_health_cache_v2';
+  const HEALTH_CACHE_KEY = 'quest_health_cache_v3';
+  const FITNESS_KEYWORDS_RE = /(fitness|train|tranier|sport|workout|laufen|joggen|rennen|wandern|radfahr|cycling|gym|kraft|schwimm|yoga|hiit|boxen|pilates|klettern|fußball|tennis|gehen|rudern)/i;
 
   const DEFAULT_DATA = () => ({
     version: 1,
@@ -343,12 +344,86 @@
     return isSameIsoWeek(isoString, getIsoWeekKey(now));
   }
 
+  function isFitnessText(text) {
+    return FITNESS_KEYWORDS_RE.test(text || '');
+  }
+
+  function findFitnessGoal() {
+    return state.goals.find((g) => isFitnessText(g.title)) || null;
+  }
+
+  function isEntryFitnessRelated(entry) {
+    if (!entry) return false;
+    if (isFitnessText(entry.title)) return true;
+    const task = entry.taskId ? state.tasks.find((t) => t.id === entry.taskId) : null;
+    if (task && isFitnessText(task.title)) return true;
+    const goal = getGoal(entry.goalId || (task && task.goalId));
+    if (goal && isFitnessText(goal.title)) return true;
+    return false;
+  }
+
+  function getWorkoutTimestamps(w) {
+    if (w.startMs && w.endMs) return { startMs: w.startMs, endMs: w.endMs };
+    if (!w.date || !w.startTime) return null;
+    const [y, m, d] = w.date.split('-').map(Number);
+    const [sh, sm] = w.startTime.split(':').map(Number);
+    const [eh, em] = (w.endTime || w.startTime).split(':').map(Number);
+    const startMs = new Date(y, m - 1, d, sh, sm, 0).getTime();
+    const endMs = Math.max(startMs + (w.durationMinutes || 1) * 60000, new Date(y, m - 1, d, eh, em, 0).getTime());
+    return { startMs, endMs };
+  }
+
+  /**
+   * Ordnet Uhr-Workouts aus Health Connect zu:
+   * - Überlappt ein Uhr-Workout (±15 Min.) mit einer Quest-Fitness-Session -> vereint (kein Doppel-Block, keine Doppelzählung).
+   * - Gibt es keine passende Quest-Session -> zählt automatisch zum Fitness-Ziel & erscheint als grüner Block im Kalender.
+   */
+  function getReconciledHealthWorkouts() {
+    const workouts = healthData.workouts || [];
+    const TOLERANCE_MS = 15 * 60 * 1000;
+    const mergedEntryMap = new Map(); // timeEntry.id -> workout
+    const standaloneWorkouts = [];
+
+    for (const w of workouts) {
+      const ts = getWorkoutTimestamps(w);
+      if (!ts) continue;
+
+      const matchingEntry = state.timeEntries.find((e) => {
+        if (!isEntryFitnessRelated(e)) return false;
+        const eStart = new Date(e.startedAt).getTime();
+        const eEnd = new Date(e.endedAt || e.startedAt).getTime();
+        return eStart <= ts.endMs + TOLERANCE_MS && eEnd >= ts.startMs - TOLERANCE_MS;
+      });
+
+      if (matchingEntry) {
+        mergedEntryMap.set(matchingEntry.id, w);
+      } else {
+        standaloneWorkouts.push(w);
+      }
+    }
+
+    return { mergedEntryMap, standaloneWorkouts };
+  }
+
   function getGoalPeriodSeconds(goal) {
     if (!goal) return 0;
     const period = goal.period || 'week';
     let total = state.timeEntries
       .filter((e) => e.goalId === goal.id && isEntryInGoalPeriod(e.startedAt, period))
       .reduce((acc, e) => acc + (e.durationSeconds || 0), 0);
+
+    // Add standalone Samsung Health workouts (not already tracked via Quest) to the Fitness goal
+    const fitnessGoal = findFitnessGoal();
+    if (fitnessGoal && fitnessGoal.id === goal.id) {
+      const { standaloneWorkouts } = getReconciledHealthWorkouts();
+      for (const w of standaloneWorkouts) {
+        const ts = getWorkoutTimestamps(w);
+        if (ts && isEntryInGoalPeriod(new Date(ts.startMs).toISOString(), period)) {
+          total += (Number(w.durationMinutes) || 0) * 60;
+        }
+      }
+    }
+
     if (state.activeTimer) {
       const activeTask = state.activeTimer.taskId ? state.tasks.find((t) => t.id === state.activeTimer.taskId) : null;
       const activeGoalId = state.activeTimer.goalId || (activeTask && activeTask.goalId);
@@ -880,9 +955,17 @@
   }
 
   function getDayLoggedSeconds(isoDate) {
-    return state.timeEntries
+    let total = state.timeEntries
       .filter((e) => isoToLocalDate(e.startedAt) === isoDate)
       .reduce((acc, e) => acc + (e.durationSeconds || 0), 0);
+    // Include standalone watch workouts (non-overlapping) in daily total
+    const { standaloneWorkouts } = getReconciledHealthWorkouts();
+    for (const w of standaloneWorkouts) {
+      if (w.date === isoDate) {
+        total += (Number(w.durationMinutes) || 0) * 60;
+      }
+    }
+    return total;
   }
 
   function sortDayTasks(tasks, forDate = null) {
@@ -1203,16 +1286,19 @@
     const START_HOUR = 6;
     const END_HOUR = 24;
 
-    // Collect Quest sessions (including running timer & direct goal timers)
+    // Collect Quest sessions (merged with watch workouts when overlapping)
+    const { mergedEntryMap, standaloneWorkouts } = getReconciledHealthWorkouts();
     const allQuestSessions = state.timeEntries.map((e) => {
       const task = e.taskId ? state.tasks.find((t) => t.id === e.taskId) : null;
       const goal = getGoal(e.goalId || (task && task.goalId));
+      const mergedWorkout = mergedEntryMap.get(e.id);
+      const baseTitle = e.title || (task ? task.title : (goal ? goal.title : 'Quest'));
       return {
         entryId: e.id,
         date: isoToLocalDate(e.startedAt),
         startTime: isoToLocalHHMM(e.startedAt),
         endTime: isoToLocalHHMM(e.endedAt || e.startedAt),
-        title: e.title || (task ? task.title : (goal ? goal.title : 'Quest')),
+        title: mergedWorkout ? `${baseTitle} · 🏋️ ${mergedWorkout.title}` : baseTitle,
         color: getGoalColor(goal),
         editable: true
       };
@@ -1262,7 +1348,7 @@
       const timedEvents = dayEvents.filter((ev) => !ev.isAllDay);
       const dayQuests = allQuestSessions.filter((q) => q.date === d.iso);
       const daySleep = (healthData.sleep || []).filter((s) => s.date === d.iso);
-      const dayWorkouts = (healthData.workouts || []).filter((w) => w.date === d.iso);
+      const dayWorkouts = standaloneWorkouts.filter((w) => w.date === d.iso);
       const daySteps = healthData.stepsByDate && healthData.stepsByDate[d.iso];
       const dayKcal = healthData.caloriesByDate && healthData.caloriesByDate[d.iso];
 

@@ -120,6 +120,9 @@
           if (!startMs || !endMs || endMs <= startMs) continue;
           const durationMinutes = Math.max(1, Math.round((endMs - startMs) / 60000));
           workouts.push({
+            id: `hc-w-${startMs}`,
+            startMs,
+            endMs,
             date: epochMsToLocalDate(startMs),
             startTime: epochMsToLocalHHMM(startMs),
             endTime: epochMsToLocalHHMM(endMs),
