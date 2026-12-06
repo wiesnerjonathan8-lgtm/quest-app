@@ -272,6 +272,7 @@
           if (gt.completed && existing.status !== 'done') {
             existing.status = 'done';
             existing.completedAt = gt.updated || new Date().toISOString();
+            ensureCompletionCalendarEntry(existing, existing.scheduledDate || isoToLocalDate(existing.completedAt));
             changed = true;
           } else if (!gt.completed && existing.status === 'done') {
             existing.status = 'backlog';
@@ -620,6 +621,47 @@
     renderAll();
   }
 
+  function ensureCompletionCalendarEntry(task, onDate = todayIso()) {
+    if (!task) return;
+    const hasSession = state.timeEntries.some(
+      (e) => e.taskId === task.id && isoToLocalDate(e.startedAt) === onDate
+    );
+    if (hasSession) return;
+
+    const durMin = Math.max(15, Number(task.estimatedMinutes) || 30);
+    const [y, m, d] = onDate.split('-').map(Number);
+    let startDt;
+    let endDt;
+
+    if (task.scheduledTime && task.scheduledTime.includes(':')) {
+      const [sh, sm] = task.scheduledTime.split(':').map(Number);
+      startDt = new Date(y, m - 1, d, sh || 0, sm || 0, 0);
+      endDt = new Date(startDt.getTime() + durMin * 60000);
+    } else if (onDate === todayIso()) {
+      endDt = new Date();
+      startDt = new Date(endDt.getTime() - durMin * 60000);
+      const minStart = new Date(y, m - 1, d, 6, 0, 0);
+      if (startDt < minStart) {
+        startDt = minStart;
+        endDt = new Date(startDt.getTime() + durMin * 60000);
+      }
+    } else {
+      startDt = new Date(y, m - 1, d, 12, 0, 0);
+      endDt = new Date(startDt.getTime() + durMin * 60000);
+    }
+
+    state.timeEntries.push({
+      id: uid('te'),
+      taskId: task.id,
+      goalId: task.goalId || null,
+      title: `✓ ${task.title}`,
+      startedAt: startDt.toISOString(),
+      endedAt: endDt.toISOString(),
+      durationSeconds: durMin * 60,
+      isQuickComplete: true
+    });
+  }
+
   function completeTaskById(taskId, onDate = todayIso()) {
     const task = state.tasks.find((t) => t.id === taskId);
     if (!task) return;
@@ -629,11 +671,12 @@
     if (state.pausedFocus && state.pausedFocus.taskId === taskId) {
       state.pausedFocus = null;
     }
+    ensureCompletionCalendarEntry(task, onDate);
     if (task.recurrence && task.recurrence !== 'none') {
       if (!Array.isArray(task.completedDates)) task.completedDates = [];
       if (!task.completedDates.includes(onDate)) task.completedDates.push(onDate);
       task.status = 'backlog';
-      showToast('Für heute erledigt! (Wiederkehrend)');
+      showToast('Für heute erledigt & im Kalender eingetragen!');
     } else {
       task.status = 'done';
       task.completedAt = new Date().toISOString();
@@ -643,7 +686,7 @@
           listId: task.googleTaskListId || '@default'
         });
       }
-      showToast('Task erledigt! Ab in die Done-Liste.');
+      showToast('Erledigt & im Kalender eingetragen!');
     }
     saveState();
     renderAll();
