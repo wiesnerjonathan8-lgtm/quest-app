@@ -221,6 +221,29 @@
         if (goal) listIdToGoalId.set(list.id, goal.id);
       }
 
+      // Reverse direction: ensure every Quest Goal also exists as a Google Tasks list
+      if (window.QuestCloudSync.createGoogleTaskList) {
+        for (const g of state.goals) {
+          if (g.googleTaskListId) {
+            if (!listIdToGoalId.has(g.googleTaskListId)) listIdToGoalId.set(g.googleTaskListId, g.id);
+            continue;
+          }
+          const matchingList = lists.find((l) => l.title.toLowerCase() === g.title.trim().toLowerCase());
+          if (matchingList) {
+            g.googleTaskListId = matchingList.id;
+            listIdToGoalId.set(matchingList.id, g.id);
+            changed = true;
+          } else {
+            const createdList = await window.QuestCloudSync.createGoogleTaskList(g.title).catch(() => null);
+            if (createdList && createdList.id) {
+              g.googleTaskListId = createdList.id;
+              listIdToGoalId.set(createdList.id, g.id);
+              changed = true;
+            }
+          }
+        }
+      }
+
       for (const gt of gTasks) {
         if (deletedSet.has(`gt-${gt.googleTaskId}`)) continue;
         const mappedGoalId = listIdToGoalId.get(gt.googleTaskListId) || null;
@@ -1793,14 +1816,28 @@
       if (editId) {
         const g = getGoal(editId);
         if (g) {
+          const renamed = g.title !== title;
           g.title = title;
           g.weeklyTargetHours = hours;
           g.period = period;
           g.color = color;
+          if (renamed && g.googleTaskListId && window.QuestCloudSync && window.QuestCloudSync.isSignedIn() && window.QuestCloudSync.renameGoogleTaskList) {
+            window.QuestCloudSync.renameGoogleTaskList(g.googleTaskListId, title).catch(() => {});
+          }
         }
         showToast('Ziel aktualisiert.');
       } else {
-        state.goals.push({ id: uid('goal'), title, weeklyTargetHours: hours, period, color });
+        const newGoal = { id: uid('goal'), title, weeklyTargetHours: hours, period, color };
+        state.goals.push(newGoal);
+        if (window.QuestCloudSync && window.QuestCloudSync.isSignedIn() && window.QuestCloudSync.createGoogleTaskList) {
+          window.QuestCloudSync.createGoogleTaskList(title).then((created) => {
+            if (created && created.id) {
+              newGoal.googleTaskListId = created.id;
+              saveState(true);
+              renderAll();
+            }
+          }).catch(() => {});
+        }
         showToast('Ziel gespeichert.');
       }
       resetGoalForm();

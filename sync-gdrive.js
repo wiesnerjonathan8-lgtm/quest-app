@@ -422,6 +422,28 @@
     return (data.items || []).map((l) => ({ id: l.id, title: (l.title || '').trim() }));
   }
 
+  async function createGoogleTaskList(title) {
+    if (!isSignedIn() || !title) return null;
+    const res = await driveFetch('https://tasks.googleapis.com/tasks/v1/users/@me/lists', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: title.trim() })
+    });
+    if (!res.ok) return null;
+    return res.json();
+  }
+
+  async function renameGoogleTaskList(listId, title) {
+    if (!isSignedIn() || !listId || !title) return null;
+    const res = await driveFetch(`https://tasks.googleapis.com/tasks/v1/users/@me/lists/${encodeURIComponent(listId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: title.trim() })
+    });
+    if (!res.ok) return null;
+    return res.json();
+  }
+
   async function fetchAllGoogleTasks() {
     if (!isSignedIn()) return { lists: [], tasks: [] };
     const lists = await fetchGoogleTaskLists();
@@ -498,6 +520,8 @@
     deleteCalendarEvent,
     fetchHealthConnectZip,
     fetchGoogleTaskLists,
+    createGoogleTaskList,
+    renameGoogleTaskList,
     fetchAllGoogleTasks,
     createGoogleTask,
     updateGoogleTask,
