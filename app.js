@@ -184,6 +184,56 @@
     }
   }
 
+  async function syncGoogleTasks() {
+    if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn() || !window.QuestCloudSync.fetchGoogleTasks) return;
+    try {
+      const gTasks = await window.QuestCloudSync.fetchGoogleTasks();
+      const deletedSet = new Set(state.deletedIds || []);
+      let changed = false;
+
+      for (const gt of gTasks) {
+        if (deletedSet.has(`gt-${gt.googleTaskId}`)) continue;
+        let existing = state.tasks.find((t) => t.googleTaskId === gt.googleTaskId);
+        if (!existing) {
+          if (gt.completed) continue; // Don't flood with old already-completed Google Tasks
+          state.tasks.push({
+            id: uid('task'),
+            googleTaskId: gt.googleTaskId,
+            title: gt.title,
+            goalId: null,
+            status: 'backlog',
+            scheduledDate: gt.dueDate || null,
+            scheduledTime: '',
+            estimatedMinutes: null,
+            recurrence: 'none',
+            completedDates: [],
+            order: state.tasks.length * 10,
+            createdAt: gt.updated || new Date().toISOString()
+          });
+          changed = true;
+        } else {
+          if (existing.title !== gt.title) { existing.title = gt.title; changed = true; }
+          if (gt.dueDate && existing.scheduledDate !== gt.dueDate) { existing.scheduledDate = gt.dueDate; changed = true; }
+          if (gt.completed && existing.status !== 'done') {
+            existing.status = 'done';
+            existing.completedAt = gt.updated || new Date().toISOString();
+            changed = true;
+          } else if (!gt.completed && existing.status === 'done') {
+            existing.status = 'backlog';
+            changed = true;
+          }
+        }
+      }
+
+      if (changed) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        renderAll();
+      }
+    } catch (err) {
+      console.warn('Google Tasks sync skipped (Tasks API aktivieren?):', err);
+    }
+  }
+
   async function syncWithOneDrive(pushOnly = false) {
     if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn()) {
       const hasCfg = !!(loadSyncConfig().clientId);
@@ -199,10 +249,11 @@
         if (!pushOnly) renderAll();
       }
       await window.QuestCloudSync.pushState(state);
-      setSyncUi('synced', 'Google Drive');
+      setSyncUi('synced', 'Google Sync');
       if (!pushOnly) {
         loadCalendarEventsForWeek();
         loadHealthConnectData();
+        syncGoogleTasks();
       }
     } catch (err) {
       console.error('Google Drive Sync Error:', err);
@@ -427,6 +478,9 @@
     } else {
       task.status = 'done';
       task.completedAt = new Date().toISOString();
+      if (task.googleTaskId && window.QuestCloudSync && window.QuestCloudSync.isSignedIn()) {
+        window.QuestCloudSync.updateGoogleTask(task.googleTaskId, { completed: true });
+      }
       showToast('Task erledigt! Ab in die Done-Liste.');
     }
     saveState();
@@ -884,17 +938,19 @@
             return `
               <div class="${cardCls}" style="border-left-color:${color}" draggable="true" data-drag-task="${t.id}">
                 <div class="day-task-top">
-                  <div class="day-task-title" data-edit-task-id="${t.id}" style="cursor:pointer;" title="Klicken zum Bearbeiten">${escapeHtml(t.title)}</div>
+                  <div style="display:flex;align-items:flex-start;gap:7px;min-width:0;flex:1;">
+                    <button type="button" class="btn-check-circle" data-complete-day-task="${t.id}" data-complete-date="${d.iso}" title="Erledigt">✓</button>
+                    <div class="day-task-title" data-edit-task-id="${t.id}" style="cursor:pointer;" title="Klicken zum Bearbeiten">${escapeHtml(t.title)}</div>
+                  </div>
                   <div class="day-task-badges">
                     ${t.scheduledTime ? `<span class="day-task-time">${escapeHtml(t.scheduledTime)}</span>` : ''}
                     ${t.estimatedMinutes ? `<span class="dur-badge">${t.estimatedMinutes}m</span>` : ''}
                   </div>
                 </div>
-                ${isRecurring ? `<div style="display:flex;"><span class="recur-badge">${getRecurrenceLabel(t.recurrence)}</span></div>` : ''}
+                ${(isRecurring || t.googleTaskId) ? `<div style="display:flex;gap:4px;flex-wrap:wrap;">${isRecurring ? `<span class="recur-badge">${getRecurrenceLabel(t.recurrence)}</span>` : ''}${t.googleTaskId ? `<span class="gtask-tag">Google Tasks</span>` : ''}</div>` : ''}
                 <div class="day-task-actions">
                   <div class="day-task-btns">
                     <button type="button" class="btn-micro play" data-activate-id="${t.id}" title="Sofort im Fokus starten">${t.status === 'active' ? 'Aktiv' : '▶'}</button>
-                    <button type="button" class="btn-micro" data-complete-day-task="${t.id}" data-complete-date="${d.iso}" title="Erledigt">✓</button>
                     <button type="button" class="btn-micro" data-edit-task-id="${t.id}" title="Bearbeiten">✎</button>
                     <button type="button" class="btn-micro" data-order-up="${t.id}" data-order-day="${d.iso}" title="Nach oben">▲</button>
                     <button type="button" class="btn-micro" data-order-down="${t.id}" data-order-day="${d.iso}" title="Nach unten">▼</button>
@@ -1205,6 +1261,12 @@
           </div>`;
       }).join('');
 
+      const nowObj = new Date();
+      const nowMin = nowObj.getHours() * 60 + nowObj.getMinutes();
+      const nowLineHtml = (d.iso === today && nowMin >= START_HOUR * 60 && nowMin <= END_HOUR * 60)
+        ? `<div class="cal-now-line" style="top:${((nowMin - START_HOUR * 60) / 60) * PX_PER_HOUR}px;"></div>`
+        : '';
+
       const colCls = ['cal-day-col', (calViewMode !== 'week' || d.iso === calMobileDate) ? 'mobile-visible' : ''].filter(Boolean).join(' ');
       return `
         <div class="${colCls}">
@@ -1217,6 +1279,7 @@
             ${workoutBlocksHtml}
             ${questBlocksHtml}
             ${gcalBlocksHtml}
+            ${nowLineHtml}
           </div>
         </div>`;
     }).join('');
@@ -1571,6 +1634,9 @@
           existing.scheduledTime = scheduledTime;
           existing.estimatedMinutes = estimatedMinutes;
           existing.recurrence = recurrence;
+          if (existing.googleTaskId && window.QuestCloudSync && window.QuestCloudSync.isSignedIn()) {
+            window.QuestCloudSync.updateGoogleTask(existing.googleTaskId, { title, dueDate: effectiveDate });
+          }
         }
         closeTaskModal();
         saveState();
@@ -1579,8 +1645,9 @@
         return;
       }
 
-      state.tasks.push({
+      const newTask = {
         id: uid('task'),
+        googleTaskId: null,
         title,
         goalId,
         status: 'backlog',
@@ -1591,10 +1658,22 @@
         completedDates: [],
         order: state.tasks.length * 10,
         createdAt: new Date().toISOString()
-      });
+      };
+      state.tasks.push(newTask);
       closeTaskModal();
       saveState();
       renderAll();
+
+      // Mirror non-recurring tasks to Google Tasks when connected
+      if (recurrence === 'none' && window.QuestCloudSync && window.QuestCloudSync.isSignedIn() && window.QuestCloudSync.createGoogleTask) {
+        window.QuestCloudSync.createGoogleTask({ title, dueDate: effectiveDate }).then((created) => {
+          if (created && created.id) {
+            newTask.googleTaskId = created.id;
+            saveState(true);
+            renderGoalsAndPool();
+          }
+        }).catch(() => {});
+      }
 
       // Helpful hint if weekdays task is created on Sat/Sun
       if (recurrence === 'weekdays' && effectiveDate) {
@@ -1645,11 +1724,18 @@
       const delBtn = e.target.closest('[data-delete-id]');
       if (delBtn) {
         const delId = delBtn.dataset.deleteId;
+        const target = state.tasks.find((t) => t.id === delId);
         if (state.activeTimer && state.activeTimer.taskId === delId) stopTimer(false);
         if (state.pausedFocus && state.pausedFocus.taskId === delId) state.pausedFocus = null;
+        if (target && target.googleTaskId) {
+          markDeleted(`gt-${target.googleTaskId}`);
+          if (window.QuestCloudSync && window.QuestCloudSync.isSignedIn()) {
+            window.QuestCloudSync.deleteGoogleTask(target.googleTaskId);
+          }
+        }
         markDeleted(delId);
         state.tasks = state.tasks.filter((t) => t.id !== delId);
-        saveState();
+        saveState(true, true);
         renderAll();
         return;
       }
@@ -2304,10 +2390,25 @@
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
+    // Auto-sync when returning to tab / switching between phone & PC (no click needed while token active)
+    let lastAutoSyncAt = 0;
+    const triggerAutoSync = () => {
+      if (document.hidden) return;
+      if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn()) return;
+      const now = Date.now();
+      if (now - lastAutoSyncAt < 10000) return;
+      lastAutoSyncAt = now;
+      syncWithOneDrive(false);
+    };
+    window.addEventListener('focus', triggerAutoSync);
+    document.addEventListener('visibilitychange', triggerAutoSync);
+    setInterval(triggerAutoSync, 30000);
+
     const cfg = loadSyncConfig();
     if (window.QuestCloudSync && cfg.clientId) {
       await window.QuestCloudSync.init(cfg);
       if (window.QuestCloudSync.isSignedIn()) {
+        lastAutoSyncAt = Date.now();
         syncWithOneDrive(false);
       } else if (window.QuestCloudSync.wasConnected()) {
         setSyncUi('', 'Sync (1-Klick)');

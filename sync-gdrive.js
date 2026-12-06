@@ -4,8 +4,8 @@
  * - Google-Kalender-Termine werden gelesen & bearbeitet (Quest-Sessions werden NICHT in Google Calendar geschrieben).
  */
 (function (global) {
-  const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/calendar.events';
-  const TOKEN_STORAGE_KEY = 'quest_gdrive_token_v2';
+  const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/tasks';
+  const TOKEN_STORAGE_KEY = 'quest_gdrive_token_v3';
   const CONNECTED_FLAG_KEY = 'quest_gdrive_was_connected_v1';
 
   let tokenClient = null;
@@ -413,6 +413,61 @@
     return { buffer, modifiedTime: file.modifiedTime, name: file.name };
   }
 
+  // --- Google Tasks API v1 (2-Wege-Sync mit Google Kalender "Meine Aufgaben") ---
+  async function fetchGoogleTasks() {
+    if (!isSignedIn()) return [];
+    const res = await driveFetch('https://tasks.googleapis.com/tasks/v1/lists/@default/tasks?showCompleted=true&showHidden=false&maxResults=100');
+    if (!res.ok) {
+      throw new Error(`Tasks API (${res.status})`);
+    }
+    const data = await res.json();
+    return (data.items || [])
+      .filter((t) => !t.deleted && (t.title || '').trim())
+      .map((t) => ({
+        googleTaskId: t.id,
+        title: t.title.trim(),
+        notes: t.notes || '',
+        dueDate: t.due ? t.due.slice(0, 10) : null,
+        completed: t.status === 'completed',
+        updated: t.updated || ''
+      }));
+  }
+
+  async function createGoogleTask({ title, dueDate = null, notes = '' }) {
+    if (!isSignedIn()) return null;
+    const body = { title, notes };
+    if (dueDate) body.due = `${dueDate}T00:00:00.000Z`;
+    const res = await driveFetch('https://tasks.googleapis.com/tasks/v1/lists/@default/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) return null;
+    return res.json();
+  }
+
+  async function updateGoogleTask(googleTaskId, { title, dueDate, completed }) {
+    if (!isSignedIn() || !googleTaskId) return null;
+    const body = {};
+    if (title !== undefined) body.title = title;
+    if (dueDate !== undefined) body.due = dueDate ? `${dueDate}T00:00:00.000Z` : null;
+    if (completed !== undefined) body.status = completed ? 'completed' : 'needsAction';
+    const res = await driveFetch(`https://tasks.googleapis.com/tasks/v1/lists/@default/tasks/${encodeURIComponent(googleTaskId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) return null;
+    return res.json();
+  }
+
+  async function deleteGoogleTask(googleTaskId) {
+    if (!isSignedIn() || !googleTaskId) return;
+    await driveFetch(`https://tasks.googleapis.com/tasks/v1/lists/@default/tasks/${encodeURIComponent(googleTaskId)}`, {
+      method: 'DELETE'
+    }).catch(() => {});
+  }
+
   global.QuestCloudSync = {
     init,
     isSignedIn,
@@ -426,6 +481,10 @@
     createCalendarEvent,
     updateCalendarEvent,
     deleteCalendarEvent,
-    fetchHealthConnectZip
+    fetchHealthConnectZip,
+    fetchGoogleTasks,
+    createGoogleTask,
+    updateGoogleTask,
+    deleteGoogleTask
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,22 +1,22 @@
 :root {
-  --bg: #0c0c0e;
-  --bg-elev: #16161a;
-  --bg-card: #131316;
-  --bg-input: #0e0e11;
-  --border: #25252b;
-  --border-strong: #34343c;
-  --text: #f4f4f5;
-  --text-muted: #8e8e98;
-  --primary: #f4f4f5;
-  --primary-text: #0c0c0e;
-  --primary-hover: #e4e4e7;
-  --accent: #e5a93c;
-  --gold: #e5a93c;
-  --success: #22c55e;
-  --danger: #ef4444;
-  --warn: #f59e0b;
+  --bg: #131314;
+  --bg-elev: #282a2c;
+  --bg-card: #1e1f20;
+  --bg-input: #131314;
+  --border: #333537;
+  --border-strong: #444746;
+  --text: #e3e3e3;
+  --text-muted: #9aa0a6;
+  --primary: #004a77;
+  --primary-text: #c2e7ff;
+  --primary-hover: #005c94;
+  --accent: #8ab4f8;
+  --gold: #8ab4f8;
+  --success: #81c995;
+  --danger: #f28b82;
+  --warn: #fdd663;
   --radius: 8px;
-  --radius-sm: 5px;
+  --radius-sm: 6px;
 }
 
 * {
@@ -51,8 +51,7 @@ html, body {
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
-  background: rgba(12, 12, 14, 0.94);
-  backdrop-filter: blur(8px);
+  background: #131314;
   z-index: 20;
 }
 
@@ -944,6 +943,59 @@ input:focus, select:focus, textarea:focus {
 .bar-day { font-size: 0.72rem; color: var(--text-muted); }
 
 /* Bottom Navigation */
+.btn-check-circle {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid var(--text-muted);
+  background: transparent;
+  color: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.btn-check-circle:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.is-done .btn-check-circle {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #131314;
+}
+
+.gtask-tag {
+  font-size: 0.66rem;
+  color: #c2e7ff;
+  background: rgba(0, 74, 119, 0.55);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.cal-now-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #ea4335;
+  z-index: 5;
+  pointer-events: none;
+}
+.cal-now-line::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ea4335;
+}
+
 .bottom-nav {
   position: fixed;
   bottom: 0;
@@ -951,8 +1003,7 @@ input:focus, select:focus, textarea:focus {
   transform: translateX(-50%);
   width: 100%;
   max-width: 1800px;
-  background: rgba(12, 12, 14, 0.96);
-  backdrop-filter: blur(10px);
+  background: #1e1f20;
   border-top: 1px solid var(--border);
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -970,9 +1021,14 @@ input:focus, select:focus, textarea:focus {
   gap: 3px;
   font-size: 0.72rem;
   padding: 5px 4px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
-.nav-item.active { color: var(--text); font-weight: 600; }
+.nav-item.active {
+  color: #c2e7ff;
+  background: rgba(0, 74, 119, 0.45);
+  font-weight: 600;
+}
 
 /* Modals */
 .modal {
