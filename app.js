@@ -763,9 +763,12 @@
       .reduce((a, g) => a + (Number(g.weeklyTargetHours) || 0), 0) || 1;
     const weekPct = Math.min(100, Math.round(((weekSecs / 3600) / weekGoalsTarget) * 100));
 
-    document.getElementById('home-today-time').textContent = `${formatHM(todaySecs)} heute`;
-    document.getElementById('home-week-time').textContent = `${formatHours(weekSecs)} / ${weekGoalsTarget}h Woche`;
-    document.getElementById('home-week-bar').style.width = `${weekPct}%`;
+    const todayTimeEl = document.getElementById('home-today-time');
+    const weekTimeEl = document.getElementById('home-week-time');
+    const weekBarEl = document.getElementById('home-week-bar');
+    if (todayTimeEl) todayTimeEl.textContent = `${formatHM(todaySecs)} heute`;
+    if (weekTimeEl) weekTimeEl.textContent = `${formatHours(weekSecs)} / ${weekGoalsTarget}h Woche`;
+    if (weekBarEl) weekBarEl.style.width = `${weekPct}%`;
 
     // Compact Live Focus Bar at top of Planer
     const cardEl = document.getElementById('smart-focus-card');
@@ -1063,14 +1066,35 @@
       dateInput.value = days.some((d) => d.iso === today) ? today : days[0].iso;
     }
 
-    // Day move options HTML
-    const moveOptions = (currentIso) => {
-      let opts = `<option value="">Ohne Datum</option>`;
-      for (const d of days) {
-        opts += `<option value="${d.iso}" ${d.iso === currentIso ? 'selected' : ''}>${d.shortName} ${d.dayNum}.</option>`;
+    // Forward-looking day move options: Heute + nächste 14 Tage + Anderes Datum + Ohne Datum
+    const buildMoveOptions = (currentIso) => {
+      const names = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+      const now = new Date();
+      const upcoming = [];
+      for (let i = 0; i < 15; i++) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+        const off = d.getTimezoneOffset() * 60000;
+        const iso = new Date(d.getTime() - off).toISOString().slice(0, 10);
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const suffix = i === 0 ? ' (Heute)' : (i === 1 ? ' (Morgen)' : '');
+        upcoming.push({ iso, label: `${names[d.getDay()]} ${dd}.${mm}.${suffix}` });
       }
+
+      let opts = '';
+      if (currentIso && !upcoming.some((u) => u.iso === currentIso)) {
+        const [cy, cm, cd] = currentIso.split('-').map(Number);
+        const cDate = new Date(cy, cm - 1, cd);
+        opts += `<option value="${currentIso}" selected>${names[cDate.getDay()]} ${String(cd).padStart(2, '0')}.${String(cm).padStart(2, '0')}.</option>`;
+      }
+      for (const u of upcoming) {
+        opts += `<option value="${u.iso}" ${u.iso === currentIso ? 'selected' : ''}>${u.label}</option>`;
+      }
+      opts += `<option value="__custom__">📅 Anderes Datum...</option>`;
+      opts += `<option value="" ${!currentIso ? 'selected' : ''}>Ohne Datum</option>`;
       return opts;
     };
+    const moveOptions = buildMoveOptions;
 
     // 7-day columns (alle 7 Tage nebeneinander, auf Mobil horizontal scrollbar)
     const boardEl = document.getElementById('week-board-container');
@@ -1192,8 +1216,22 @@
         </div>`;
     }).join('');
 
-    const days = getWeekDays(weekOffset);
-    const dayOpts = days.map((d) => `<option value="${d.iso}">${d.shortName} ${d.dayNum}.</option>`).join('');
+    const upcomingDayOpts = (() => {
+      const names = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+      const now = new Date();
+      let html = '';
+      for (let i = 0; i < 15; i++) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+        const off = d.getTimezoneOffset() * 60000;
+        const iso = new Date(d.getTime() - off).toISOString().slice(0, 10);
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const suffix = i === 0 ? ' (Heute)' : (i === 1 ? ' (Morgen)' : '');
+        html += `<option value="${iso}">${names[d.getDay()]} ${dd}.${mm}.${suffix}</option>`;
+      }
+      html += `<option value="__custom__">📅 Anderes Datum...</option>`;
+      return html;
+    })();
     const poolTasks = state.tasks.filter((t) => t.status === 'backlog' && !t.scheduledDate);
     const poolCountBadge = document.getElementById('pool-count-badge');
     if (poolCountBadge) poolCountBadge.textContent = String(poolTasks.length);
@@ -1220,9 +1258,9 @@
             </div>
           </div>
           <div class="list-item-actions">
-            <select class="day-move-select" data-move-task="${t.id}" title="Wochentag zuweisen">
-              <option value="">Tag...</option>
-              ${dayOpts}
+            <select class="day-move-select" data-move-task="${t.id}" title="Datum zuweisen">
+              <option value="">Datum...</option>
+              ${upcomingDayOpts}
             </select>
             <button class="btn btn-sm btn-secondary" data-edit-task-id="${t.id}" title="Bearbeiten">✎</button>
             <button class="btn btn-sm btn-primary" data-activate-id="${t.id}">▶</button>
@@ -1809,8 +1847,10 @@
     };
     const closeTaskModal = () => document.getElementById('task-modal').classList.add('hidden');
 
-    document.getElementById('open-new-task-modal-btn').addEventListener('click', () => openTaskModal(todayIso()));
-    document.getElementById('add-pool-only-btn').addEventListener('click', () => openTaskModal(''));
+    const openNewTaskBtn = document.getElementById('open-new-task-modal-btn');
+    if (openNewTaskBtn) openNewTaskBtn.addEventListener('click', () => openTaskModal(todayIso()));
+    const addPoolOnlyBtn = document.getElementById('add-pool-only-btn');
+    if (addPoolOnlyBtn) addPoolOnlyBtn.addEventListener('click', () => openTaskModal(''));
     document.getElementById('close-task-btn').addEventListener('click', closeTaskModal);
     document.getElementById('close-task-backdrop').addEventListener('click', closeTaskModal);
     document.getElementById('cancel-task-btn').addEventListener('click', closeTaskModal);
@@ -1975,11 +2015,30 @@
       const moveSel = e.target.closest('[data-move-task]');
       if (!moveSel) return;
       const task = state.tasks.find((t) => t.id === moveSel.dataset.moveTask);
-      if (task) {
-        task.scheduledDate = moveSel.value || null;
-        saveState();
+      if (!task) return;
+      if (moveSel.value === '__custom__') {
+        openTaskModal(task.scheduledDate || todayIso(), task);
+        setTimeout(() => {
+          const dt = document.getElementById('pool-task-date');
+          if (dt) {
+            dt.focus();
+            if (typeof dt.showPicker === 'function') {
+              try { dt.showPicker(); } catch {}
+            }
+          }
+        }, 50);
         renderGoalsAndPool();
+        return;
       }
+      task.scheduledDate = moveSel.value || null;
+      if (task.googleTaskId && window.QuestCloudSync && window.QuestCloudSync.isSignedIn()) {
+        window.QuestCloudSync.updateGoogleTask(task.googleTaskId, {
+          dueDate: task.scheduledDate || '',
+          listId: task.googleTaskListId || '@default'
+        });
+      }
+      saveState();
+      renderAll();
     });
 
     goalsSection.addEventListener('dragstart', (e) => {
