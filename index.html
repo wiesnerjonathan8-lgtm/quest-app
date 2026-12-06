@@ -45,17 +45,14 @@
 
     <!-- Main Content Views -->
     <main class="main-content">
-      <!-- TAB 1: FOKUS (Smarter Single-Task Fokus: erkennt was gerade dran ist) -->
+      <!-- TAB 1: FOKUS -->
       <section id="view-focus" class="view active">
-        <div class="home-header">
-          <div>
-            <h1 id="home-date-title" class="home-date-title">Heute</h1>
-            <p class="subtitle">Erkennt automatisch, was laut deinem Planer jetzt dran ist.</p>
-          </div>
+        <div class="compact-toolbar">
+          <h1 id="home-date-title" class="toolbar-title">Heute</h1>
           <div class="home-week-meter">
             <div class="home-meter-top">
               <strong id="home-today-time">0h 00m heute</strong>
-              <span id="home-week-time">0.0 / 0h Ziele</span>
+              <span id="home-week-time">0.0 / 0h Woche</span>
             </div>
             <div class="progress-track">
               <div id="home-week-bar" class="progress-fill gold-fill" style="width:0%"></div>
@@ -67,7 +64,7 @@
         <div id="smart-focus-card" class="smart-focus-card"></div>
 
         <!-- Kompakte Schnellauswahl: Heute geplant & Ziele (aufklappbar) -->
-        <div class="quest-section" style="margin-top:20px;">
+        <div class="quest-section" style="margin-top:16px;">
           <div class="quest-section-head">
             <button type="button" id="toggle-other-tasks-btn" class="collapse-toggle">
               <span class="section-kicker" style="margin:0;">WEITERE HEUTIGE TASKS &amp; ZIELE</span>
@@ -84,11 +81,7 @@
 
       <!-- TAB 2: DONE-LISTE -->
       <section id="view-done" class="view">
-        <div class="section-header">
-          <div>
-            <h2>Done-Liste</h2>
-            <p class="subtitle">Fokus auf geschaffte Arbeit statt offener To-dos.</p>
-          </div>
+        <div class="compact-toolbar">
           <div class="stat-chips">
             <div class="stat-chip">
               <span class="stat-label">Heute</span>
@@ -103,18 +96,17 @@
         <div id="done-list-container" class="stack-list"></div>
       </section>
 
-      <!-- TAB 3: PLANER (Wochenboard Mo-So + Ziele mit Woche/Monat/Jahr + Wiederkehrend) -->
+      <!-- TAB 3: PLANER -->
       <section id="view-goals" class="view view-wide">
-        <div class="section-header">
-          <div>
-            <h2>Planer</h2>
-            <p class="subtitle">Plane Aufgaben (auch wiederkehrend), verwalte Ziele und starte direkt.</p>
-          </div>
+        <div class="compact-toolbar">
           <div class="week-nav">
             <button id="week-prev-btn" class="btn btn-sm btn-secondary" aria-label="Vorherige Woche">◀</button>
             <button id="week-today-btn" class="btn btn-sm btn-secondary">Heute</button>
             <span id="week-range-label" class="week-range-label">KW</span>
             <button id="week-next-btn" class="btn btn-sm btn-secondary" aria-label="Nächste Woche">▶</button>
+          </div>
+          <div class="week-nav">
+            <button id="add-pool-only-btn" class="btn btn-sm btn-secondary">Pool (<span id="pool-count-badge">0</span>)</button>
             <button id="open-goals-modal-btn" class="btn btn-sm btn-secondary">Ziele</button>
             <button id="open-new-task-modal-btn" class="btn btn-sm btn-primary">+ Quest</button>
           </div>
@@ -126,22 +118,23 @@
         <!-- 7-Day Weekly Board -->
         <div id="week-board-container" class="week-board"></div>
 
-        <!-- Ungeplanter Pool -->
-        <div class="card compact-card" id="unscheduled-pool-card">
+        <!-- Ungeplanter Pool (nur sichtbar wenn ungeplante Tasks existieren) -->
+        <div class="card compact-card hidden" id="unscheduled-pool-card">
           <div class="card-head">
             <h3>Ohne Tag (Pool)</h3>
-            <button id="add-pool-only-btn" class="btn btn-sm btn-secondary">+ In Pool</button>
           </div>
           <div id="pool-list-container" class="stack-list"></div>
         </div>
       </section>
 
-      <!-- TAB 3B: KALENDER (Stunden-Timeline mit Ansichten & Zoom) -->
+      <!-- TAB 3B: KALENDER -->
       <section id="view-calendar" class="view view-wide">
-        <div class="section-header">
-          <div>
-            <h2>Kalender-Timeline</h2>
-            <p class="subtitle">Google-Termine (bearbeitbar) &amp; deine privaten Quest-Sessions.</p>
+        <div class="compact-toolbar">
+          <div class="week-nav">
+            <button id="cal-prev-btn" class="btn btn-sm btn-secondary" aria-label="Zurück">◀</button>
+            <button id="cal-today-btn" class="btn btn-sm btn-secondary">Heute</button>
+            <span id="cal-range-label" class="week-range-label">KW</span>
+            <button id="cal-next-btn" class="btn btn-sm btn-secondary" aria-label="Vor">▶</button>
           </div>
           <div class="week-nav">
             <div class="segmented-ctrl" id="cal-view-switch">
@@ -154,18 +147,15 @@
               <span id="cal-zoom-label" class="seg-label">100%</span>
               <button type="button" id="cal-zoom-in-btn" class="seg-btn" title="Reinzoomen">+</button>
             </div>
-            <button id="cal-prev-btn" class="btn btn-sm btn-secondary" aria-label="Zurück">◀</button>
-            <button id="cal-today-btn" class="btn btn-sm btn-secondary">Heute</button>
-            <span id="cal-range-label" class="week-range-label">KW</span>
-            <button id="cal-next-btn" class="btn btn-sm btn-secondary" aria-label="Vor">▶</button>
             <button id="cal-new-event-btn" class="btn btn-sm btn-primary">+ Termin</button>
           </div>
         </div>
 
         <div class="cal-legend">
-          <span class="legend-item"><span class="legend-swatch quest-swatch"></span>Getrackte Quests</span>
+          <span class="legend-item"><span class="legend-swatch quest-swatch"></span>Quests</span>
           <span class="legend-item"><span class="legend-swatch gcal-swatch"></span>Google Kalender</span>
-          <span class="legend-item"><span class="legend-swatch health-swatch"></span>Samsung Health (Training &amp; 🌙 Schlaf)</span>
+          <span class="legend-item"><span class="legend-swatch health-swatch"></span>Training</span>
+          <span class="legend-item"><span class="legend-swatch sleep-swatch"></span>Schlaf</span>
           <span id="cal-sync-hint" class="legend-hint"></span>
         </div>
 
@@ -180,13 +170,6 @@
 
       <!-- TAB 4: REFLEXION -->
       <section id="view-reflect" class="view">
-        <div class="section-header">
-          <div>
-            <h2>Reflexion</h2>
-            <p class="subtitle" id="reflect-week-label">Ritualisierter Wochenrückblick &amp; Input-Bilanz</p>
-          </div>
-        </div>
-
         <!-- Samsung Health (Schlaf & Training) -->
         <div class="card" id="reflect-health-card">
           <div class="card-head">

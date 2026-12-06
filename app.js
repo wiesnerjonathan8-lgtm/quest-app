@@ -961,9 +961,15 @@
     const days = getWeekDays(weekOffset);
     const dayOpts = days.map((d) => `<option value="${d.iso}">${d.shortName} ${d.dayNum}.</option>`).join('');
     const poolTasks = state.tasks.filter((t) => t.status === 'backlog' && !t.scheduledDate);
+    const poolCountBadge = document.getElementById('pool-count-badge');
+    if (poolCountBadge) poolCountBadge.textContent = String(poolTasks.length);
+
+    const poolCard = document.getElementById('unscheduled-pool-card');
+    if (poolCard) poolCard.classList.toggle('hidden', poolTasks.length === 0);
+
     const poolBox = document.getElementById('pool-list-container');
     if (poolTasks.length === 0) {
-      poolBox.innerHTML = `<p class="hint-text">Alle offenen Aufgaben sind bereits auf Wochentage verteilt.</p>`;
+      poolBox.innerHTML = '';
       return;
     }
 
@@ -1150,6 +1156,19 @@
         `<div class="cal-allday-chip" data-edit-event-id="${escapeHtml(ev.id)}" title="${escapeHtml(ev.summary)}">${escapeHtml(ev.summary)}</div>`
       ).join('');
 
+      const sleepBlocksHtml = daySleep.map((s) => {
+        const endMin = timeStrToMinutes(s.endTime);
+        if (endMin <= START_HOUR * 60) return '';
+        const h = Math.floor(s.durationMinutes / 60);
+        const m = s.durationMinutes % 60;
+        const { top, height } = clampBlock(START_HOUR * 60, endMin);
+        return `
+          <div class="cal-block sleep-block" style="top:${top}px;height:${height}px;" title="Schlaf ${s.startTime}–${s.endTime} (${h}h ${String(m).padStart(2, '0')}m)">
+            <span class="cal-block-time">🌙 Schlaf bis ${s.endTime}</span>
+            <span class="cal-block-title">${h}h ${String(m).padStart(2, '0')}m</span>
+          </div>`;
+      }).join('');
+
       const workoutBlocksHtml = dayWorkouts.map((w) => {
         const sMin = timeStrToMinutes(w.startTime);
         const eMin = Math.max(sMin + 15, timeStrToMinutes(w.endTime));
@@ -1194,6 +1213,7 @@
           </div>
           <div class="cal-allday-row">${allDayHtml}</div>
           <div class="cal-day-track" data-cal-drop-date="${d.iso}">
+            ${sleepBlocksHtml}
             ${workoutBlocksHtml}
             ${questBlocksHtml}
             ${gcalBlocksHtml}
