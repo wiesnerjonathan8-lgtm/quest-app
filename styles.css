@@ -665,6 +665,7 @@ input:focus, select:focus, textarea:focus {
   cursor: grab;
 }
 .day-task-card:hover { border-color: var(--border-strong); }
+.day-task-card.drop-before { border-top: 2px solid var(--accent); }
 .day-task-card.is-active { border-color: var(--gold); }
 .day-task-card.is-done { opacity: 0.45; }
 .day-task-card.is-done .day-task-title { text-decoration: line-through; }
@@ -836,6 +837,16 @@ input:focus, select:focus, textarea:focus {
   color: #cbd5e1;
   background: rgba(148, 163, 184, 0.14);
   border-left: 2px solid #94a3b8;
+  border-radius: 3px;
+  padding: 2px 5px;
+  white-space: nowrap;
+}
+
+.cal-metrics-pill {
+  font-size: 0.66rem;
+  color: #81c995;
+  background: rgba(34, 197, 94, 0.12);
+  border-left: 2px solid #81c995;
   border-radius: 3px;
   padding: 2px 5px;
   white-space: nowrap;

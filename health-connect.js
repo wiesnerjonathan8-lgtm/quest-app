@@ -60,6 +60,11 @@
     return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
+  function localDateDaysToIso(daysSinceEpoch) {
+    const d = new Date(Date.UTC(1970, 0, 1 + Number(daysSinceEpoch)));
+    return d.toISOString().slice(0, 10);
+  }
+
   async function parseHealthConnectZip(arrayBuffer) {
     if (typeof global.JSZip === 'undefined') {
       throw new Error('JSZip nicht geladen');
@@ -76,6 +81,8 @@
 
     const sleep = [];
     const workouts = [];
+    const stepsByDate = {};
+    const caloriesByDate = {};
 
     try {
       const sleepRes = db.exec(
@@ -125,10 +132,42 @@
       // table may be empty or absent
     }
 
+    try {
+      const stepsRes = db.exec(
+        'SELECT local_date, SUM(count) FROM steps_record_table GROUP BY local_date ORDER BY local_date DESC LIMIT 45'
+      );
+      if (stepsRes.length > 0) {
+        for (const row of stepsRes[0].values) {
+          const ld = Number(row[0]);
+          const cnt = Math.round(Number(row[1]) || 0);
+          if (ld > 0 && cnt > 0) stepsByDate[localDateDaysToIso(ld)] = cnt;
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    try {
+      const calRes = db.exec(
+        'SELECT local_date, SUM(energy) FROM active_calories_burned_record_table GROUP BY local_date ORDER BY local_date DESC LIMIT 45'
+      );
+      if (calRes.length > 0) {
+        for (const row of calRes[0].values) {
+          const ld = Number(row[0]);
+          const kcal = Math.round((Number(row[1]) || 0) / 1000);
+          if (ld > 0 && kcal > 0) caloriesByDate[localDateDaysToIso(ld)] = kcal;
+        }
+      }
+    } catch {
+      // ignore
+    }
+
     db.close();
     return {
       sleep,
       workouts,
+      stepsByDate,
+      caloriesByDate,
       syncedAt: new Date().toISOString()
     };
   }

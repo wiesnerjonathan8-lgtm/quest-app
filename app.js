@@ -2,7 +2,7 @@
   const STORAGE_KEY = 'quest_app_state_v1';
   const SYNC_CONFIG_KEY = 'quest_onedrive_config_v1';
   const GCAL_CACHE_KEY = 'quest_gcal_cache_v1';
-  const HEALTH_CACHE_KEY = 'quest_health_cache_v1';
+  const HEALTH_CACHE_KEY = 'quest_health_cache_v2';
 
   const DEFAULT_DATA = () => ({
     version: 1,
@@ -739,16 +739,8 @@
 
     const otherBox = document.getElementById('home-other-list');
     let quickHtml = '';
-    if (todaysOpen.length > 0) {
-      quickHtml += `<div class="group-label">Heute im Planer</div>`;
-      quickHtml += todaysOpen.map(renderFocusTaskRow).join('');
-    }
 
-    if (noDateOpen.length > 0) {
-      quickHtml += `<div class="group-label">Ohne Datum</div>`;
-      quickHtml += noDateOpen.map(renderFocusTaskRow).join('');
-    }
-
+    // 1. Ziele ganz oben (Priorität)
     if (state.goals.length > 0) {
       quickHtml += `<div class="group-label">Ziele</div>`;
       quickHtml += state.goals.map((g) => {
@@ -779,6 +771,19 @@
           </div>`;
       }).join('');
     }
+
+    // 2. Heute im Planer
+    if (todaysOpen.length > 0) {
+      quickHtml += `<div class="group-label">Heute im Planer</div>`;
+      quickHtml += todaysOpen.map(renderFocusTaskRow).join('');
+    }
+
+    // 3. Ohne Datum
+    if (noDateOpen.length > 0) {
+      quickHtml += `<div class="group-label">Ohne Datum</div>`;
+      quickHtml += noDateOpen.map(renderFocusTaskRow).join('');
+    }
+
     otherBox.innerHTML = quickHtml || `<p class="hint-text">Keine Einträge vorhanden.</p>`;
   }
 
@@ -1258,6 +1263,15 @@
       const dayQuests = allQuestSessions.filter((q) => q.date === d.iso);
       const daySleep = (healthData.sleep || []).filter((s) => s.date === d.iso);
       const dayWorkouts = (healthData.workouts || []).filter((w) => w.date === d.iso);
+      const daySteps = healthData.stepsByDate && healthData.stepsByDate[d.iso];
+      const dayKcal = healthData.caloriesByDate && healthData.caloriesByDate[d.iso];
+
+      const metricsParts = [];
+      if (daySteps) metricsParts.push(`👟 ${Number(daySteps).toLocaleString('de-DE')}`);
+      if (dayKcal) metricsParts.push(`🔥 ${dayKcal} kcal`);
+      const metricsPillHtml = metricsParts.length
+        ? `<div class="cal-metrics-pill" title="Samsung Health Tageswerte">${metricsParts.join(' · ')}</div>`
+        : '';
 
       const sleepPillsHtml = daySleep.map((s) => {
         const h = Math.floor(s.durationMinutes / 60);
@@ -1265,7 +1279,7 @@
         return `<div class="cal-sleep-pill" title="Schlaf ${s.startTime}–${s.endTime}">🌙 ${h}h ${String(m).padStart(2, '0')}m</div>`;
       }).join('');
 
-      const allDayHtml = sleepPillsHtml + allDayEvents.map((ev) =>
+      const allDayHtml = metricsPillHtml + sleepPillsHtml + allDayEvents.map((ev) =>
         `<div class="cal-allday-chip" data-edit-event-id="${escapeHtml(ev.id)}" title="${escapeHtml(ev.summary)}">${escapeHtml(ev.summary)}</div>`
       ).join('');
 
@@ -1353,42 +1367,46 @@
     if (healthGrid) {
       const sleeps = healthData.sleep || [];
       const workouts = healthData.workouts || [];
+      const stepsEntries = Object.entries(healthData.stepsByDate || {}).sort((a, b) => b[0].localeCompare(a[0]));
+      const kcalEntries = Object.entries(healthData.caloriesByDate || {}).sort((a, b) => b[0].localeCompare(a[0]));
       const lastSleep = sleeps[0];
-      const avgSleepMin = sleeps.length
-        ? Math.round(sleeps.slice(0, 7).reduce((a, b) => a + b.durationMinutes, 0) / Math.min(7, sleeps.length))
+      const avgSteps = stepsEntries.length
+        ? Math.round(stepsEntries.slice(0, 7).reduce((a, b) => a + b[1], 0) / Math.min(7, stepsEntries.length))
+        : 0;
+      const avgKcal = kcalEntries.length
+        ? Math.round(kcalEntries.slice(0, 7).reduce((a, b) => a + b[1], 0) / Math.min(7, kcalEntries.length))
         : 0;
       const weekWorkouts = workouts.filter((w) => isSameIsoWeek(w.date, weekKey));
       const weekWorkMin = weekWorkouts.reduce((a, b) => a + b.durationMinutes, 0);
-      const lastWorkout = workouts[0];
 
       const fmtMin = (m) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
       const statusEl = document.getElementById('reflect-health-status');
       if (statusEl) {
-        statusEl.textContent = (sleeps.length || workouts.length)
-          ? `${workouts.length} Workouts · ${sleeps.length} Nächte`
+        statusEl.textContent = (stepsEntries.length || workouts.length || sleeps.length)
+          ? `${stepsEntries.length} Tage · ${workouts.length} Workouts`
           : 'Warte auf Health Connect.zip';
       }
 
       healthGrid.innerHTML = `
+        <div class="track-box">
+          <div class="track-box-label">👟 Ø Schritte (7 Tage)</div>
+          <div class="track-box-value">${avgSteps ? avgSteps.toLocaleString('de-DE') : '—'}</div>
+          <div class="track-box-sub">${stepsEntries[0] ? `Letzter Tag (${stepsEntries[0][0]}): ${stepsEntries[0][1].toLocaleString('de-DE')}` : 'Noch keine Schritte'}</div>
+        </div>
+        <div class="track-box">
+          <div class="track-box-label">🔥 Ø Aktiv-Kalorien (7T)</div>
+          <div class="track-box-value">${avgKcal ? `${avgKcal} kcal` : '—'}</div>
+          <div class="track-box-sub">${kcalEntries[0] ? `Letzter Tag (${kcalEntries[0][0]}): ${kcalEntries[0][1]} kcal` : 'Noch keine Kalorien'}</div>
+        </div>
         <div class="track-box">
           <div class="track-box-label">🌙 Letzter Schlaf</div>
           <div class="track-box-value">${lastSleep ? fmtMin(lastSleep.durationMinutes) : '—'}</div>
           <div class="track-box-sub">${lastSleep ? `${lastSleep.date} (${lastSleep.startTime}–${lastSleep.endTime})` : 'Noch keine Schlafdaten'}</div>
         </div>
         <div class="track-box">
-          <div class="track-box-label">🌙 Ø Schlaf (letzte 7)</div>
-          <div class="track-box-value">${avgSleepMin ? fmtMin(avgSleepMin) : '—'}</div>
-          <div class="track-box-sub">Aus Samsung Health</div>
-        </div>
-        <div class="track-box">
           <div class="track-box-label">🏋️ Training (Woche)</div>
           <div class="track-box-value">${weekWorkouts.length}x (${fmtMin(weekWorkMin)})</div>
           <div class="track-box-sub">Gesamt in ${weekKey}</div>
-        </div>
-        <div class="track-box">
-          <div class="track-box-label">🏋️ Letztes Workout</div>
-          <div class="track-box-value">${lastWorkout ? escapeHtml(lastWorkout.title) : '—'}</div>
-          <div class="track-box-sub">${lastWorkout ? `${lastWorkout.date} · ${lastWorkout.durationMinutes} Min.` : 'Noch keine Workouts'}</div>
         </div>`;
     }
 
@@ -1909,29 +1927,63 @@
     });
 
     goalsSection.addEventListener('dragover', (e) => {
+      if (!draggedTaskId) return;
+      const targetCard = e.target.closest('[data-drag-task]');
       const col = e.target.closest('[data-drop-date], #unscheduled-pool-card');
-      if (!col || !draggedTaskId) return;
+      if (!col && !targetCard) return;
       e.preventDefault();
-      col.classList.add('drag-over');
+      goalsSection.querySelectorAll('.drop-before').forEach((el) => el.classList.remove('drop-before'));
+      if (targetCard && targetCard.dataset.dragTask !== draggedTaskId) {
+        targetCard.classList.add('drop-before');
+      }
+      if (col) col.classList.add('drag-over');
     });
 
     goalsSection.addEventListener('dragleave', (e) => {
+      const targetCard = e.target.closest('[data-drag-task]');
+      if (targetCard) targetCard.classList.remove('drop-before');
       const col = e.target.closest('[data-drop-date], #unscheduled-pool-card');
       if (col) col.classList.remove('drag-over');
     });
 
     goalsSection.addEventListener('drop', (e) => {
+      if (!draggedTaskId) return;
+      const targetCard = e.target.closest('[data-drag-task]');
       const col = e.target.closest('[data-drop-date], #unscheduled-pool-card');
-      if (!col || !draggedTaskId) return;
+      if (!col && !targetCard) return;
       e.preventDefault();
-      col.classList.remove('drag-over');
-      const task = state.tasks.find((t) => t.id === draggedTaskId);
-      if (task) {
-        task.scheduledDate = col.dataset.dropDate || null;
-        saveState();
-        renderGoalsAndPool();
-      }
+      goalsSection.querySelectorAll('.drop-before, .drag-over').forEach((el) => {
+        el.classList.remove('drop-before', 'drag-over');
+      });
+
+      const dragged = state.tasks.find((t) => t.id === draggedTaskId);
       draggedTaskId = null;
+      if (!dragged) return;
+
+      const targetDate = col && col.dataset.dropDate ? col.dataset.dropDate : null;
+      const isRecurring = !!(dragged.recurrence && dragged.recurrence !== 'none');
+      if (!isRecurring) {
+        dragged.scheduledDate = targetDate;
+      }
+
+      // Reorder inside the target day column (syncs immediately to Focus tab too!)
+      if (targetDate) {
+        const dayTasks = sortDayTasks(
+          state.tasks.filter((t) => t.id !== dragged.id && taskAppearsOnDate(t, targetDate) && !isTaskDoneOnDate(t, targetDate)),
+          targetDate
+        );
+        const beforeId = targetCard && targetCard.dataset.dragTask !== dragged.id ? targetCard.dataset.dragTask : null;
+        const insertIdx = beforeId ? dayTasks.findIndex((t) => t.id === beforeId) : -1;
+        if (insertIdx >= 0) {
+          dayTasks.splice(insertIdx, 0, dragged);
+        } else {
+          dayTasks.push(dragged);
+        }
+        dayTasks.forEach((t, i) => { t.manualOrder = i * 10; });
+      }
+
+      saveState();
+      renderAll();
     });
 
     // Pick Modal
