@@ -2662,6 +2662,13 @@
 
   // --- Boot ---
   async function init() {
+    if (window.visualViewport) {
+      const updateVvHeight = () => {
+        document.documentElement.style.setProperty('--vv-height', `${Math.round(window.visualViewport.height)}px`);
+      };
+      updateVvHeight();
+      window.visualViewport.addEventListener('resize', updateVvHeight);
+    }
     rolloverOverdueTasks();
     renderAll();
     bindEvents();

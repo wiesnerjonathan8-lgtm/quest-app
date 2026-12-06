@@ -1222,6 +1222,25 @@ input:focus, select:focus, textarea:focus {
 
 @media (max-width: 720px) {
   .main-content { padding: 10px 10px 84px; }
+  .modal {
+    align-items: flex-start;
+    padding: calc(8px + env(safe-area-inset-top)) 10px 10px;
+  }
+  .modal-card {
+    max-height: calc(var(--vv-height, 100dvh) - 18px);
+    padding: 13px 14px;
+  }
+  .modal-head {
+    margin-bottom: 8px;
+  }
+  .modal-card .form-grid {
+    gap: 8px;
+  }
+  .modal-card input,
+  .modal-card select,
+  .modal-card textarea {
+    padding: 7px 9px;
+  }
   .cal-grid {
     grid-template-columns: 40px repeat(7, minmax(114px, 1fr));
     min-width: 838px;
