@@ -156,6 +156,7 @@
         healthData.modifiedTime === zipInfo.modifiedTime &&
         healthData.heartRateByDate &&
         healthData.distanceKmByDate &&
+        Array.isArray(healthData.hrAlerts) &&
         (healthData.sleep.length || healthData.workouts.length)
       ) {
         return;
@@ -265,6 +266,19 @@
           description: 'Samsung Health Schlaf',
           startIso: new Date(s.startMs).toISOString(),
           endIso: new Date(s.endMs).toISOString()
+        });
+      }
+      for (const a of healthData.hrAlerts || []) {
+        if (!a.startMs || !a.endMs || a.startMs < healthCutoff) continue;
+        const hKey = a.id || `hc-hr-${a.startMs}`;
+        if (byKey.has(hKey)) continue;
+        await window.QuestCloudSync.upsertQuestCalendarEntry({
+          key: hKey,
+          keyType: 'questHealthId',
+          summary: `⚡ ${a.title}`,
+          description: `Samsung Health Extremwert (Ø Basis: ${healthData.baselineAvgBpm || 72} bpm)`,
+          startIso: new Date(a.startMs).toISOString(),
+          endIso: new Date(a.endMs).toISOString()
         });
       }
 
@@ -1506,6 +1520,7 @@
       const timedOpenTasks = dayOpenTasks.filter((t) => !!t.scheduledTime);
       const daySleep = (healthData.sleep || []).filter((s) => s.date === d.iso);
       const dayWorkouts = standaloneWorkouts.filter((w) => w.date === d.iso);
+      const dayHrAlerts = (healthData.hrAlerts || []).filter((a) => a.date === d.iso);
       const daySteps = healthData.stepsByDate && healthData.stepsByDate[d.iso];
       const dayKcal = healthData.caloriesByDate && healthData.caloriesByDate[d.iso];
       const dayDist = healthData.distanceKmByDate && healthData.distanceKmByDate[d.iso];
@@ -1558,10 +1573,25 @@
         const sMin = timeStrToMinutes(w.startTime);
         const eMin = Math.max(sMin + 15, timeStrToMinutes(w.endTime));
         const { top, height } = clampBlock(sMin, eMin);
+        const bpmSub = w.maxBpm ? ` · ❤️ ${w.avgBpm}/${w.maxBpm}` : '';
+        const bpmTip = w.maxBpm ? `, Puls Ø ${w.avgBpm} / Max ${w.maxBpm} bpm` : '';
         return `
-          <div class="cal-block health-block" style="top:${top}px;height:${height}px;" title="Samsung Health: ${escapeHtml(w.title)} (${w.startTime}–${w.endTime}, ${w.durationMinutes} Min.)">
-            <span class="cal-block-time">🏋️ ${w.startTime}–${w.endTime}</span>
+          <div class="cal-block health-block" style="top:${top}px;height:${height}px;" title="Samsung Health: ${escapeHtml(w.title)} (${w.startTime}–${w.endTime}, ${w.durationMinutes} Min.${bpmTip})">
+            <span class="cal-block-time">🏋️ ${w.startTime}–${w.endTime}${bpmSub}</span>
             <span class="cal-block-title">${escapeHtml(w.title)}</span>
+          </div>`;
+      }).join('');
+
+      const alertBlocksHtml = dayHrAlerts.map((a) => {
+        const sMin = timeStrToMinutes(a.startTime);
+        const eMin = Math.max(sMin + 15, timeStrToMinutes(a.endTime));
+        const { top, height } = clampBlock(sMin, eMin);
+        const cls = a.severity === 'high' ? 'cal-block alert-block high' : 'cal-block alert-block';
+        const icon = a.kind === 'low_spo2' ? '🩸' : (a.kind === 'low_hr' ? '💙' : '⚡');
+        return `
+          <div class="${cls}" style="top:${top}px;height:${height}px;" title="${escapeHtml(a.title)} (${a.startTime}–${a.endTime}, Basis-Puls ~${healthData.baselineAvgBpm || 72} bpm)">
+            <span class="cal-block-time">${icon} ${a.startTime}</span>
+            <span class="cal-block-title">${escapeHtml(a.title)}</span>
           </div>`;
       }).join('');
 
@@ -1620,6 +1650,7 @@
           <div class="cal-day-track" data-cal-drop-date="${d.iso}">
             ${sleepBlocksHtml}
             ${workoutBlocksHtml}
+            ${alertBlocksHtml}
             ${plannedTaskBlocksHtml}
             ${questBlocksHtml}
             ${gcalBlocksHtml}
@@ -1896,6 +1927,27 @@
       }
     }
 
+    // Stress / High-BPM & Extreme Values overview (last 14 days)
+    const hrAlertsEl = document.getElementById('reflect-hr-alerts');
+    const recentAlerts = (healthData.hrAlerts || []).filter((a) => a.startMs >= Date.now() - 14 * 86400000);
+    if (hrAlertsEl) {
+      if (recentAlerts.length > 0) {
+        const pills = recentAlerts.slice(0, 8).map((a) => {
+          const icon = a.kind === 'low_spo2' ? '🩸' : (a.kind === 'low_hr' ? '💙' : '⚡');
+          const dtLbl = a.date.slice(8, 10) + '.' + a.date.slice(5, 7) + '.';
+          return `<span class="hr-alert-pill ${a.severity === 'high' ? 'high' : ''}">${icon} ${dtLbl} ${a.startTime} · ${escapeHtml(a.title)}</span>`;
+        }).join('');
+        hrAlertsEl.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="section-kicker">⚡ Stress- &amp; Puls-Extremwerte (14 Tage, außerhalb Training)</span>
+            <span class="week-badge">Basis ~${healthData.baselineAvgBpm || 72} bpm</span>
+          </div>
+          <div class="hr-alerts-list">${pills}</div>`;
+      } else {
+        hrAlertsEl.innerHTML = '';
+      }
+    }
+
     // 7-day Steps & Distance mini chart
     const stepsChartEl = document.getElementById('reflect-steps-chart');
     if (stepsChartEl) {
@@ -1950,6 +2002,16 @@
           cls: recPct >= 35 ? 'good' : 'warn',
           text: `Letzter Schlaf (${fmtMin(sleepWithStages.durationMinutes)}): ${recPct}% Tief- & REM-Anteil${avgRestHr ? ` · Ø Ruhepuls ${avgRestHr} bpm` : ''}.`
         });
+      }
+      if (recentAlerts.length > 0) {
+        const last7Alerts = recentAlerts.filter((a) => a.startMs >= Date.now() - 7 * 86400000);
+        if (last7Alerts.length > 0) {
+          const topPeak = Math.max(...last7Alerts.map((a) => a.peakBpm || 0));
+          insights.push({
+            cls: 'warn',
+            text: `Stress-/Puls-Monitor: ${last7Alerts.length} Puls-Spitze${last7Alerts.length === 1 ? '' : 'n'} außerhalb des Trainings in 7 Tagen${topPeak ? ` (Peak ${topPeak} bpm)` : ''} – im Kalender markiert.`
+          });
+        }
       }
       if (avgSteps > 0) {
         insights.push({
