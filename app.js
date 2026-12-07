@@ -39,6 +39,142 @@
   let otherTasksCollapsed = false;
   let draggedSessionId = null;
 
+  // --- YouTube Focus Music Player ---
+  const MUSIC_AUTO_KEY = 'quest_focus_music_auto_v1';
+  const FOCUS_MUSIC_PRESETS = {
+    lofi: { label: 'Lo-Fi Beats', url: 'https://www.youtube.com/watch?v=jfKfPfyJRdk' },
+    synthwave: { label: 'Synthwave / Deep Work', url: 'https://www.youtube.com/watch?v=4xDzrJKXOOY' },
+    ambient: { label: 'Regen & Ambient', url: 'https://www.youtube.com/watch?v=mPZkdNFkNps' },
+    workout: { label: 'Workout / Energie', url: 'https://www.youtube.com/watch?v=7NOSDKb0HlU' },
+    classic: { label: 'Klassik', url: 'https://www.youtube.com/watch?v=4Tr0otuiQuU' }
+  };
+  let musicAutoEnabled = localStorage.getItem(MUSIC_AUTO_KEY) !== '0';
+  let musicDismissedForTimerStart = null;
+  let musicSessionOverride = null; // { preset, url, label }
+  let currentMusicEmbedUrl = '';
+
+  function parseYouTubeEmbedUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return null;
+    const str = rawUrl.trim();
+    if (!str) return null;
+    try {
+      const u = new URL(str.startsWith('http') ? str : `https://${str}`);
+      const host = u.hostname.replace(/^www\./, '').toLowerCase();
+      let videoId = '';
+      let listId = u.searchParams.get('list') || '';
+      if (host === 'youtu.be') {
+        videoId = u.pathname.replace(/^\/+/, '').split('/')[0];
+      } else if (host.endsWith('youtube.com')) {
+        if (u.pathname === '/watch') {
+          videoId = u.searchParams.get('v') || '';
+        } else if (u.pathname.startsWith('/live/') || u.pathname.startsWith('/embed/') || u.pathname.startsWith('/shorts/')) {
+          videoId = u.pathname.split('/')[2] || '';
+        }
+      }
+      if (videoId) {
+        const listParam = listId ? `&list=${encodeURIComponent(listId)}` : '';
+        return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?autoplay=1&rel=0&modestbranding=1${listParam}`;
+      }
+      if (listId) {
+        return `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(listId)}&autoplay=1&rel=0&modestbranding=1`;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  function autoPickMusicPreset(titleText) {
+    const txt = (titleText || '').toLowerCase();
+    if (/(fitness|workout|training|laufen|sport|gym|wandern|radfahren|cardio|kraft)/.test(txt)) return 'workout';
+    if (/(trading|analyse|code|programm|lernen|projekt|deep|arbeit|focus|fokus)/.test(txt)) return 'synthwave';
+    if (/(lesen|buch|reflexion|medit|ruhe|schlaf)/.test(txt)) return 'ambient';
+    return 'lofi';
+  }
+
+  function resolveFocusMusic() {
+    if (!state.activeTimer) return null;
+    if (musicSessionOverride) {
+      const embedUrl = parseYouTubeEmbedUrl(musicSessionOverride.url);
+      if (embedUrl) return { preset: musicSessionOverride.preset, label: musicSessionOverride.label, embedUrl };
+    }
+    const task = state.activeTimer.taskId ? state.tasks.find((t) => t.id === state.activeTimer.taskId) : null;
+    const goal = getGoal(state.activeTimer.goalId || (task && task.goalId));
+    const goalPreset = (goal && goal.musicPreset) || 'auto';
+    if (goalPreset === 'none') return null;
+
+    if (goalPreset === 'custom' && goal && goal.musicUrl) {
+      const embedUrl = parseYouTubeEmbedUrl(goal.musicUrl);
+      if (embedUrl) return { preset: 'custom', label: `${goal.title} · Eigener Mix`, embedUrl };
+    }
+    if (goalPreset !== 'auto' && FOCUS_MUSIC_PRESETS[goalPreset]) {
+      const p = FOCUS_MUSIC_PRESETS[goalPreset];
+      return { preset: goalPreset, label: p.label, embedUrl: parseYouTubeEmbedUrl(p.url) };
+    }
+    const picked = autoPickMusicPreset(`${goal ? goal.title : ''} ${state.activeTimer.title || ''}`);
+    const p = FOCUS_MUSIC_PRESETS[picked] || FOCUS_MUSIC_PRESETS.lofi;
+    return { preset: picked, label: `${p.label} (Auto)`, embedUrl: parseYouTubeEmbedUrl(p.url) };
+  }
+
+  function updateMusicToggleUi() {
+    const btn = document.getElementById('music-toggle-btn');
+    if (!btn) return;
+    btn.classList.toggle('music-on', musicAutoEnabled);
+    btn.title = musicAutoEnabled
+      ? 'Fokus-Musik: Automatisch AN (Klick zum Ausschalten)'
+      : 'Fokus-Musik: AUS (Klick zum Einschalten)';
+  }
+
+  function syncFocusMusicPlayer() {
+    updateMusicToggleUi();
+    const bar = document.getElementById('focus-music-bar');
+    const iframe = document.getElementById('focus-music-iframe');
+    const labelEl = document.getElementById('focus-music-label');
+    const presetSel = document.getElementById('focus-music-preset');
+    if (!bar || !iframe) return;
+
+    const timerStart = state.activeTimer ? state.activeTimer.startedAt : null;
+    if (!timerStart) {
+      musicSessionOverride = null;
+      musicDismissedForTimerStart = null;
+      if (currentMusicEmbedUrl) {
+        currentMusicEmbedUrl = '';
+        iframe.src = '';
+      }
+      bar.classList.add('hidden');
+      return;
+    }
+
+    if (!musicAutoEnabled || musicDismissedForTimerStart === timerStart) {
+      if (currentMusicEmbedUrl) {
+        currentMusicEmbedUrl = '';
+        iframe.src = '';
+      }
+      bar.classList.add('hidden');
+      return;
+    }
+
+    const resolved = resolveFocusMusic();
+    if (!resolved || !resolved.embedUrl) {
+      if (currentMusicEmbedUrl) {
+        currentMusicEmbedUrl = '';
+        iframe.src = '';
+      }
+      bar.classList.add('hidden');
+      return;
+    }
+
+    bar.classList.remove('hidden');
+    if (labelEl) labelEl.textContent = resolved.label;
+    if (presetSel && resolved.preset && presetSel.value !== resolved.preset) {
+      presetSel.value = resolved.preset;
+    }
+    if (currentMusicEmbedUrl !== resolved.embedUrl) {
+      currentMusicEmbedUrl = resolved.embedUrl;
+      iframe.src = resolved.embedUrl;
+    }
+  }
+
   // --- Utilities ---
   function uid(prefix) {
     return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -1045,6 +1181,7 @@
         }).join('');
       }
     }
+    syncFocusMusicPlayer();
   }
 
   function renderDone() {
@@ -2137,6 +2274,53 @@
 
   // --- Event Listeners ---
   function bindEvents() {
+    // Focus Music global toggle & mini-player controls
+    const musicToggleBtn = document.getElementById('music-toggle-btn');
+    if (musicToggleBtn) {
+      musicToggleBtn.addEventListener('click', () => {
+        musicAutoEnabled = !musicAutoEnabled;
+        localStorage.setItem(MUSIC_AUTO_KEY, musicAutoEnabled ? '1' : '0');
+        if (musicAutoEnabled) musicDismissedForTimerStart = null;
+        syncFocusMusicPlayer();
+        showToast(musicAutoEnabled ? 'Fokus-Musik bei Start aktiviert.' : 'Fokus-Musik stummgeschaltet.');
+      });
+    }
+    const musicStopBtn = document.getElementById('focus-music-stop-btn');
+    if (musicStopBtn) {
+      musicStopBtn.addEventListener('click', () => {
+        if (state.activeTimer) musicDismissedForTimerStart = state.activeTimer.startedAt;
+        syncFocusMusicPlayer();
+      });
+    }
+    const musicSizeBtn = document.getElementById('focus-music-size-btn');
+    if (musicSizeBtn) {
+      musicSizeBtn.addEventListener('click', () => {
+        const wrap = document.getElementById('focus-music-frame-wrap');
+        if (!wrap) return;
+        const expanded = wrap.classList.toggle('expanded');
+        musicSizeBtn.textContent = expanded ? '▴' : '▾';
+      });
+    }
+    const musicPresetSel = document.getElementById('focus-music-preset');
+    if (musicPresetSel) {
+      musicPresetSel.addEventListener('change', () => {
+        const val = musicPresetSel.value;
+        if (val === 'custom') {
+          const url = prompt('YouTube-Link oder Playlist-URL einfügen:');
+          if (!url || !parseYouTubeEmbedUrl(url)) {
+            showToast('Kein gültiger YouTube-Link.');
+            syncFocusMusicPlayer();
+            return;
+          }
+          musicSessionOverride = { preset: 'custom', url: url.trim(), label: 'Eigener YouTube-Mix' };
+        } else if (FOCUS_MUSIC_PRESETS[val]) {
+          const p = FOCUS_MUSIC_PRESETS[val];
+          musicSessionOverride = { preset: val, url: p.url, label: p.label };
+        }
+        syncFocusMusicPlayer();
+      });
+    }
+
     document.querySelectorAll('.nav-item').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
@@ -2210,6 +2394,10 @@
       document.getElementById('new-goal-hours').value = '5';
       document.getElementById('new-goal-period').value = 'week';
       document.getElementById('new-goal-color').value = '#6366f1';
+      const mp = document.getElementById('new-goal-music-preset');
+      const mu = document.getElementById('new-goal-music-url');
+      if (mp) mp.value = 'auto';
+      if (mu) mu.value = '';
       document.getElementById('save-goal-submit-btn').textContent = 'Ziel hinzufügen';
       document.getElementById('cancel-edit-goal-btn').classList.add('hidden');
     };
@@ -2225,6 +2413,10 @@
       document.getElementById('new-goal-hours').value = String(g.weeklyTargetHours || 5);
       document.getElementById('new-goal-period').value = g.period || 'week';
       document.getElementById('new-goal-color').value = getGoalColor(g);
+      const mp = document.getElementById('new-goal-music-preset');
+      const mu = document.getElementById('new-goal-music-url');
+      if (mp) mp.value = g.musicPreset || 'auto';
+      if (mu) mu.value = g.musicUrl || '';
       document.getElementById('save-goal-submit-btn').textContent = 'Änderungen speichern';
       document.getElementById('cancel-edit-goal-btn').classList.remove('hidden');
       setTimeout(() => document.getElementById('new-goal-title').focus(), 40);
@@ -2257,6 +2449,10 @@
         document.getElementById('new-goal-hours').value = String(g.weeklyTargetHours || 5);
         document.getElementById('new-goal-period').value = g.period || 'week';
         document.getElementById('new-goal-color').value = getGoalColor(g);
+        const mp = document.getElementById('new-goal-music-preset');
+        const mu = document.getElementById('new-goal-music-url');
+        if (mp) mp.value = g.musicPreset || 'auto';
+        if (mu) mu.value = g.musicUrl || '';
         document.getElementById('save-goal-submit-btn').textContent = 'Änderungen speichern';
         document.getElementById('cancel-edit-goal-btn').classList.remove('hidden');
         document.getElementById('new-goal-title').focus();
@@ -2284,6 +2480,9 @@
       const hours = parseFloat(document.getElementById('new-goal-hours').value) || 5;
       const period = document.getElementById('new-goal-period').value || 'week';
       const color = document.getElementById('new-goal-color').value || '#6366f1';
+      const musicUrl = (document.getElementById('new-goal-music-url')?.value || '').trim();
+      let musicPreset = document.getElementById('new-goal-music-preset')?.value || 'auto';
+      if (musicUrl && musicPreset === 'auto') musicPreset = 'custom';
       if (!title) return;
 
       if (editId) {
@@ -2294,13 +2493,15 @@
           g.weeklyTargetHours = hours;
           g.period = period;
           g.color = color;
+          g.musicPreset = musicPreset;
+          g.musicUrl = musicUrl;
           if (renamed && g.googleTaskListId && window.QuestCloudSync && window.QuestCloudSync.isSignedIn() && window.QuestCloudSync.renameGoogleTaskList) {
             window.QuestCloudSync.renameGoogleTaskList(g.googleTaskListId, title).catch(() => {});
           }
         }
         showToast('Ziel aktualisiert.');
       } else {
-        const newGoal = { id: uid('goal'), title, weeklyTargetHours: hours, period, color };
+        const newGoal = { id: uid('goal'), title, weeklyTargetHours: hours, period, color, musicPreset, musicUrl };
         state.goals.push(newGoal);
         if (window.QuestCloudSync && window.QuestCloudSync.isSignedIn() && window.QuestCloudSync.createGoogleTaskList) {
           window.QuestCloudSync.createGoogleTaskList(title).then((created) => {

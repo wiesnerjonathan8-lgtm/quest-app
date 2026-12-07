@@ -706,6 +706,67 @@ input:focus, select:focus, textarea:focus {
   height: 4px;
 }
 
+.icon-btn.music-on {
+  color: var(--accent);
+  border-color: rgba(138, 180, 248, 0.55);
+  background: rgba(0, 74, 119, 0.32);
+}
+
+.focus-music-bar {
+  flex: 1 1 100%;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.focus-music-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.focus-music-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.focus-music-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.focus-music-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.focus-music-frame-wrap {
+  width: 100%;
+  height: 76px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: #0d0e10;
+  transition: height 0.16s ease;
+}
+.focus-music-frame-wrap.expanded {
+  height: 185px;
+}
+.focus-music-frame-wrap iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
 .planer-goals-section {
   margin-top: 14px;
   margin-bottom: 6px;
