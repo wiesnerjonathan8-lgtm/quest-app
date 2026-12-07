@@ -1,11 +1,12 @@
 /**
- * Google Drive & Calendar Sync via Google Identity Services (GIS OAuth2).
+ * Google Drive, Calendar & Tasks Sync via Google Identity Services (GIS OAuth2).
  * - Quest-Daten (`quest-data.json`) liegen privat in Google Drive (`11_QEST_app/data`).
- * - Google-Kalender-Termine werden gelesen & bearbeitet (Quest-Sessions werden NICHT in Google Calendar geschrieben).
+ * - Alle Google-Kalender werden gelesen & bearbeitet; Quest-Sessions & Health-Einträge werden in einen eigenen Google-Kalender „Quest“ gespiegelt.
+ * - Alle Google-Tasks-Listen werden 2-Wege mit Quest-Zielen & Aufgaben synchronisiert.
  */
 (function (global) {
-  const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/tasks';
-  const TOKEN_STORAGE_KEY = 'quest_gdrive_token_v3';
+  const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/tasks';
+  const TOKEN_STORAGE_KEY = 'quest_gdrive_token_v4';
   const CONNECTED_FLAG_KEY = 'quest_gdrive_was_connected_v1';
 
   let tokenClient = null;
@@ -16,6 +17,7 @@
     folderPath: '11_QEST_app/data'
   };
   let cachedFolderId = null;
+  let cachedQuestCalendarId = null;
 
   function loadStoredToken() {
     try {
@@ -45,6 +47,7 @@
     accessToken = null;
     tokenExpiresAt = 0;
     cachedFolderId = null;
+    cachedQuestCalendarId = null;
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     if (fullLogout) {
       localStorage.removeItem(CONNECTED_FLAG_KEY);
@@ -302,7 +305,7 @@
     await writeJsonFile('quest-data.json', state);
   }
 
-  // --- Google Calendar API v3 (Termine lesen, erstellen, bearbeiten, löschen) ---
+  // --- Google Calendar API v3 (ALLE Kalender lesen + „Quest“-Kalender 2-Wege-Sync) ---
   function localIsoWithOffset(dateStr, timeStr) {
     const [y, m, d] = dateStr.split('-').map(Number);
     const [hh, mm] = (timeStr || '00:00').split(':').map(Number);
@@ -316,7 +319,7 @@
     return `${y}-${pad(m)}-${pad(d)}T${pad(hh)}:${pad(mm)}:00${sign}${offH}:${offM}`;
   }
 
-  function normalizeCalendarEvent(ev) {
+  function normalizeCalendarEvent(ev, meta = {}) {
     const isAllDay = !!(ev.start && ev.start.date && !ev.start.dateTime);
     let date = '';
     let startTime = '';
@@ -333,6 +336,10 @@
     }
     return {
       id: ev.id,
+      calendarId: meta.calendarId || 'primary',
+      calendarName: meta.calendarName || 'Google Kalender',
+      calendarColor: meta.calendarColor || '#38bdf8',
+      readOnly: !!meta.readOnly,
       summary: ev.summary || '(Ohne Titel)',
       description: ev.description || '',
       date,
@@ -342,56 +349,197 @@
     };
   }
 
+  async function fetchCalendarList() {
+    if (!isSignedIn()) return [];
+    const res = await driveFetch('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader&maxResults=50');
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data.items || []).filter((c) => !c.deleted && !c.hidden);
+  }
+
+  async function getOrCreateQuestCalendarId() {
+    if (cachedQuestCalendarId) return cachedQuestCalendarId;
+    if (!isSignedIn()) return null;
+    try {
+      const list = await fetchCalendarList();
+      const existing = list.find((c) => (c.summary || '').trim().toLowerCase() === 'quest' && c.accessRole === 'owner');
+      if (existing) {
+        cachedQuestCalendarId = existing.id;
+        return cachedQuestCalendarId;
+      }
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Vienna';
+      const createRes = await driveFetch('https://www.googleapis.com/calendar/v3/calendars', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          summary: 'Quest',
+          description: 'Synchronisierte Quest-Sessions, erledigte Quests & Samsung Health Daten',
+          timeZone: tz
+        })
+      });
+      if (!createRes.ok) return null;
+      const created = await createRes.json();
+      cachedQuestCalendarId = created.id;
+      // Set clean Google Blue color & ensure selected in user's Google Calendar
+      await driveFetch(`https://www.googleapis.com/calendar/v3/users/me/calendarList/${encodeURIComponent(created.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ selected: true, backgroundColor: '#039be5', foregroundColor: '#ffffff' })
+      }).catch(() => {});
+      return cachedQuestCalendarId;
+    } catch {
+      return null;
+    }
+  }
+
+  async function fetchQuestMirrorIndex(daysBack = 21) {
+    const calId = await getOrCreateQuestCalendarId();
+    if (!calId) return { calId: null, byKey: new Map() };
+    const start = new Date(Date.now() - daysBack * 86400000).toISOString();
+    const end = new Date(Date.now() + 14 * 86400000).toISOString();
+    const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId)}/events?timeMin=${encodeURIComponent(start)}&timeMax=${encodeURIComponent(end)}&singleEvents=true&maxResults=250`;
+    const res = await driveFetch(url);
+    const byKey = new Map();
+    if (res.ok) {
+      const data = await res.json();
+      for (const ev of data.items || []) {
+        if (ev.status === 'cancelled') continue;
+        const priv = ev.extendedProperties && ev.extendedProperties.private;
+        const key = priv && (priv.questEntryId || priv.questHealthId);
+        if (key) byKey.set(key, ev);
+      }
+    }
+    return { calId, byKey };
+  }
+
+  async function upsertQuestCalendarEntry({ key, keyType = 'questEntryId', googleEventId = null, summary, description = 'Quest Focus', startIso, endIso }) {
+    if (!isSignedIn() || !startIso || !endIso) return null;
+    const calId = await getOrCreateQuestCalendarId();
+    if (!calId) return null;
+    const startDt = new Date(startIso);
+    let endDt = new Date(endIso);
+    if (endDt.getTime() <= startDt.getTime() + 60000) {
+      endDt = new Date(startDt.getTime() + 15 * 60000);
+    }
+    const body = {
+      summary: summary || 'Quest',
+      description,
+      start: { dateTime: startDt.toISOString() },
+      end: { dateTime: endDt.toISOString() },
+      extendedProperties: { private: { [keyType]: String(key) } }
+    };
+    if (googleEventId) {
+      const res = await driveFetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(googleEventId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        return updated.id;
+      }
+    }
+    const res = await driveFetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId)}/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) return null;
+    const created = await res.json();
+    return created.id;
+  }
+
+  async function deleteQuestCalendarEntry(googleEventId) {
+    if (!isSignedIn() || !googleEventId) return;
+    const calId = await getOrCreateQuestCalendarId();
+    if (!calId) return;
+    await driveFetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(googleEventId)}`, {
+      method: 'DELETE'
+    }).catch(() => {});
+  }
+
   async function fetchCalendarEvents(weekStartIso, weekEndIso) {
     if (!isSignedIn()) return [];
     const timeMin = localIsoWithOffset(weekStartIso, '00:00');
     const timeMax = localIsoWithOffset(weekEndIso, '23:59');
-    const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}&singleEvents=true&orderBy=startTime&maxResults=250`;
-    const res = await driveFetch(url);
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`Calendar API (${res.status}): ${errText.slice(0, 120)}`);
+
+    let calendars = await fetchCalendarList();
+    if (calendars.length === 0) {
+      calendars = [{ id: 'primary', summary: 'Google Kalender', backgroundColor: '#38bdf8', accessRole: 'owner', selected: true }];
     }
-    const data = await res.json();
-    return (data.items || [])
-      .filter((ev) => ev.status !== 'cancelled')
-      .map(normalizeCalendarEvent);
+
+    // Track Quest mirror calendar ID and skip it when reading back (to prevent duplicates)
+    const questCal = calendars.find((c) => (c.summary || '').trim().toLowerCase() === 'quest' && c.accessRole === 'owner');
+    if (questCal) cachedQuestCalendarId = questCal.id;
+
+    const targetCals = calendars.filter((c) => {
+      if (c.selected === false) return false;
+      if (questCal && c.id === questCal.id) return false;
+      return true;
+    });
+
+    const results = await Promise.all(targetCals.map(async (cal) => {
+      try {
+        const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cal.id)}/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}&singleEvents=true&orderBy=startTime&maxResults=250`;
+        const res = await driveFetch(url);
+        if (!res.ok) return [];
+        const data = await res.json();
+        const readOnly = cal.accessRole !== 'owner' && cal.accessRole !== 'writer';
+        return (data.items || [])
+          .filter((ev) => {
+            if (ev.status === 'cancelled') return false;
+            const priv = ev.extendedProperties && ev.extendedProperties.private;
+            if (priv && (priv.questEntryId || priv.questHealthId)) return false;
+            return true;
+          })
+          .map((ev) => normalizeCalendarEvent(ev, {
+            calendarId: cal.id,
+            calendarName: cal.summaryOverride || cal.summary || 'Google Kalender',
+            calendarColor: cal.backgroundColor || '#38bdf8',
+            readOnly
+          }));
+      } catch {
+        return [];
+      }
+    }));
+
+    return results.flat();
   }
 
-  async function createCalendarEvent({ summary, date, startTime, endTime, description = '' }) {
+  async function createCalendarEvent({ summary, date, startTime, endTime, description = '', calendarId = 'primary' }) {
     const body = {
       summary: summary || 'Neuer Termin',
       description,
       start: { dateTime: localIsoWithOffset(date, startTime) },
       end: { dateTime: localIsoWithOffset(date, endTime) }
     };
-    const res = await driveFetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
+    const res = await driveFetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
     if (!res.ok) throw new Error(`Termin anlegen fehlgeschlagen (${res.status})`);
-    return normalizeCalendarEvent(await res.json());
+    return normalizeCalendarEvent(await res.json(), { calendarId });
   }
 
-  async function updateCalendarEvent(eventId, { summary, date, startTime, endTime, description = '' }) {
+  async function updateCalendarEvent(eventId, { summary, date, startTime, endTime, description = '', calendarId = 'primary' }) {
     const body = {
       summary: summary || 'Termin',
       description,
       start: { dateTime: localIsoWithOffset(date, startTime) },
       end: { dateTime: localIsoWithOffset(date, endTime) }
     };
-    const res = await driveFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`, {
+    const res = await driveFetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
     if (!res.ok) throw new Error(`Termin speichern fehlgeschlagen (${res.status})`);
-    return normalizeCalendarEvent(await res.json());
+    return normalizeCalendarEvent(await res.json(), { calendarId });
   }
 
-  async function deleteCalendarEvent(eventId) {
-    const res = await driveFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`, {
+  async function deleteCalendarEvent(eventId, calendarId = 'primary') {
+    const res = await driveFetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`, {
       method: 'DELETE'
     });
     if (!res.ok && res.status !== 204) throw new Error(`Termin löschen fehlgeschlagen (${res.status})`);
@@ -514,6 +662,11 @@
     pullAll,
     pushState,
     mergeStates,
+    fetchCalendarList,
+    getOrCreateQuestCalendarId,
+    fetchQuestMirrorIndex,
+    upsertQuestCalendarEntry,
+    deleteQuestCalendarEntry,
     fetchCalendarEvents,
     createCalendarEvent,
     updateCalendarEvent,

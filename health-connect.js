@@ -83,24 +83,58 @@
     const workouts = [];
     const stepsByDate = {};
     const caloriesByDate = {};
+    const distanceKmByDate = {};
+    const heartRateByDate = {};
+    const spo2ByDate = {};
+
+    // Read sleep stages grouped by parent sleep session row_id
+    const stagesByParent = new Map();
+    try {
+      const stageRes = db.exec(
+        'SELECT parent_key, stage_type, SUM(stage_end_time - stage_start_time) FROM sleep_stages_table GROUP BY parent_key, stage_type'
+      );
+      if (stageRes.length > 0) {
+        for (const row of stageRes[0].values) {
+          const parentKey = Number(row[0]);
+          const stageType = Number(row[1]);
+          const mins = Math.round((Number(row[2]) || 0) / 60000);
+          if (!stagesByParent.has(parentKey)) {
+            stagesByParent.set(parentKey, { awake: 0, light: 0, deep: 0, rem: 0 });
+          }
+          const st = stagesByParent.get(parentKey);
+          if (stageType === 1 || stageType === 3) st.awake += mins;
+          else if (stageType === 4 || stageType === 2) st.light += mins;
+          else if (stageType === 5) st.deep += mins;
+          else if (stageType === 6) st.rem += mins;
+        }
+      }
+    } catch {
+      // ignore if table absent
+    }
 
     try {
       const sleepRes = db.exec(
-        'SELECT start_time, end_time, title FROM sleep_session_record_table ORDER BY start_time DESC LIMIT 60'
+        'SELECT row_id, start_time, end_time, title FROM sleep_session_record_table ORDER BY start_time DESC LIMIT 60'
       );
       if (sleepRes.length > 0) {
         for (const row of sleepRes[0].values) {
-          const startMs = Number(row[0]);
-          const endMs = Number(row[1]);
+          const rowId = Number(row[0]);
+          const startMs = Number(row[1]);
+          const endMs = Number(row[2]);
           if (!startMs || !endMs || endMs <= startMs) continue;
           const durationMinutes = Math.round((endMs - startMs) / 60000);
+          const stages = stagesByParent.get(rowId) || null;
           // Assign sleep to the wake-up date (end_time)
           sleep.push({
+            id: `hc-s-${startMs}`,
+            startMs,
+            endMs,
             date: epochMsToLocalDate(endMs),
             startTime: epochMsToLocalHHMM(startMs),
             endTime: epochMsToLocalHHMM(endMs),
             durationMinutes,
-            title: row[2] || 'Schlaf'
+            stages,
+            title: row[3] || 'Schlaf'
           });
         }
       }
@@ -165,12 +199,74 @@
       // ignore
     }
 
+    try {
+      const distRes = db.exec(
+        'SELECT local_date, SUM(distance) FROM distance_record_table GROUP BY local_date ORDER BY local_date DESC LIMIT 45'
+      );
+      if (distRes.length > 0) {
+        for (const row of distRes[0].values) {
+          const ld = Number(row[0]);
+          const meters = Number(row[1]) || 0;
+          if (ld > 0 && meters > 0) {
+            distanceKmByDate[localDateDaysToIso(ld)] = Math.round((meters / 1000) * 100) / 100;
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    try {
+      const hrRes = db.exec(`
+        SELECT hr.local_date, MIN(s.beats_per_minute), AVG(s.beats_per_minute), MAX(s.beats_per_minute), COUNT(*)
+        FROM heart_rate_record_table hr
+        JOIN heart_rate_record_series_table s ON s.parent_key = hr.row_id
+        WHERE s.beats_per_minute > 30 AND s.beats_per_minute < 230
+        GROUP BY hr.local_date
+        ORDER BY hr.local_date DESC
+        LIMIT 45
+      `);
+      if (hrRes.length > 0) {
+        for (const row of hrRes[0].values) {
+          const ld = Number(row[0]);
+          if (ld > 0) {
+            heartRateByDate[localDateDaysToIso(ld)] = {
+              min: Math.round(Number(row[1]) || 0),
+              avg: Math.round(Number(row[2]) || 0),
+              max: Math.round(Number(row[3]) || 0),
+              samples: Number(row[4]) || 0
+            };
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    try {
+      const spo2Res = db.exec(
+        'SELECT local_date, AVG(percentage) FROM oxygen_saturation_record_table GROUP BY local_date ORDER BY local_date DESC LIMIT 30'
+      );
+      if (spo2Res.length > 0) {
+        for (const row of spo2Res[0].values) {
+          const ld = Number(row[0]);
+          const pct = Math.round((Number(row[1]) || 0) * 10) / 10;
+          if (ld > 0 && pct > 0) spo2ByDate[localDateDaysToIso(ld)] = pct;
+        }
+      }
+    } catch {
+      // ignore
+    }
+
     db.close();
     return {
       sleep,
       workouts,
       stepsByDate,
       caloriesByDate,
+      distanceKmByDate,
+      heartRateByDate,
+      spo2ByDate,
       syncedAt: new Date().toISOString()
     };
   }

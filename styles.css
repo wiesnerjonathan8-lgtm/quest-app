@@ -877,6 +877,7 @@ input:focus, select:focus, textarea:focus {
 .legend-item { display: inline-flex; align-items: center; gap: 5px; }
 .legend-swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .quest-swatch { background: var(--gold); }
+.planned-swatch { background: rgba(138, 180, 248, 0.14); border: 1.5px dashed var(--accent); }
 .gcal-swatch { background: rgba(56, 189, 248, 0.2); border: 1.5px solid #38bdf8; }
 .health-swatch { background: rgba(34, 197, 94, 0.25); border: 1.5px solid #22c55e; }
 .sleep-swatch { background: rgba(148, 163, 184, 0.22); border: 1.5px solid #94a3b8; }
@@ -936,6 +937,22 @@ input:focus, select:focus, textarea:focus {
   text-overflow: ellipsis;
   cursor: pointer;
 }
+
+.cal-task-chip {
+  font-size: 0.68rem;
+  color: #e3e3e3;
+  background: rgba(138, 180, 248, 0.12);
+  border: 1px dashed rgba(138, 180, 248, 0.55);
+  border-left-style: solid;
+  border-left-width: 2px;
+  border-radius: 3px;
+  padding: 2px 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.cal-task-chip:hover { background: rgba(138, 180, 248, 0.22); }
 
 .cal-sleep-pill {
   font-size: 0.68rem;
@@ -1021,6 +1038,18 @@ input:focus, select:focus, textarea:focus {
 }
 .cal-block.gcal-block:hover { background: rgba(56, 189, 248, 0.24); }
 
+.cal-block.planned-task-block {
+  left: 3px;
+  width: calc(52% - 4px);
+  background: rgba(138, 180, 248, 0.12);
+  border: 1px dashed rgba(138, 180, 248, 0.75);
+  border-left: 3px solid var(--accent);
+  color: #e3e3e3;
+  cursor: pointer;
+  z-index: 2;
+}
+.cal-block.planned-task-block:hover { background: rgba(138, 180, 248, 0.22); }
+
 .cal-block.health-block {
   left: 3px;
   width: calc(52% - 4px);
@@ -1057,6 +1086,109 @@ input:focus, select:focus, textarea:focus {
 .bar-fill-wrap { width: 100%; max-width: 32px; height: 74px; background: var(--bg-input); border-radius: 4px; display: flex; align-items: flex-end; overflow: hidden; }
 .bar-fill { width: 100%; background: var(--gold); border-radius: 3px 3px 0 0; min-height: 2px; }
 .bar-day { font-size: 0.72rem; color: var(--text-muted); }
+.bar-sub { font-size: 0.62rem; color: var(--text-muted); white-space: nowrap; }
+
+/* Reflection Analytics */
+.kpi-delta {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.kpi-delta.up { color: #81c995; background: rgba(129, 201, 149, 0.14); }
+.kpi-delta.down { color: #f28b82; background: rgba(242, 139, 130, 0.14); }
+
+.reflect-insights {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+.insight-item {
+  font-size: 0.8rem;
+  color: var(--text);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  line-height: 1.35;
+}
+.insight-item.good { border-left-color: var(--success); }
+.insight-item.warn { border-left-color: var(--warn); }
+
+.goal-breakdown-wrap {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.goal-dist-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--bg-input);
+  gap: 2px;
+  margin: 8px 0 10px;
+}
+.goal-dist-seg { height: 100%; min-width: 4px; }
+.goal-dist-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+.goal-dist-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.goal-dist-item strong { color: var(--text); }
+
+.sleep-stages-wrap {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.sleep-stage-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--bg-input);
+  gap: 2px;
+  margin: 7px 0;
+}
+.stage-deep { background: #3b82f6; }
+.stage-rem { background: #22d3ee; }
+.stage-light { background: #64748b; }
+.stage-awake { background: #f28b82; }
+.sleep-stage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.health-mini-chart-wrap {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.health-mini-chart {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  align-items: end;
+  height: 92px;
+  padding-top: 6px;
+}
+.health-mini-chart .bar-fill-wrap { height: 50px; }
+.health-mini-chart .bar-fill { background: var(--success); }
 
 /* Bottom Navigation */
 .btn-check-circle {

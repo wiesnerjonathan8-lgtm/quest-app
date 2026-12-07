@@ -127,6 +127,7 @@
 
         <div class="cal-legend">
           <span class="legend-item"><span class="legend-swatch quest-swatch"></span>Quests</span>
+          <span class="legend-item"><span class="legend-swatch planned-swatch"></span>Offene Aufgaben</span>
           <span class="legend-item"><span class="legend-swatch gcal-swatch"></span>Google Kalender</span>
           <span class="legend-item"><span class="legend-swatch health-swatch"></span>Training</span>
           <span class="legend-item"><span class="legend-swatch sleep-swatch"></span>Schlaf</span>
@@ -141,22 +142,35 @@
 
       <!-- TAB 4: REFLEXION -->
       <section id="view-reflect" class="view">
-        <!-- Samsung Health (Schlaf & Training) -->
+        <!-- Wochen-Bilanz & Produktivitäts-KPIs -->
+        <div class="card">
+          <div class="card-head">
+            <h3>Wochen-Bilanz &amp; Produktivität</h3>
+            <span class="week-badge" id="reflect-total-week-badge">0.0 h</span>
+          </div>
+          <div id="reflect-kpi-grid" class="tracking-summary-grid"></div>
+          <div id="reflect-insights" class="reflect-insights"></div>
+        </div>
+
+        <!-- Wochen-Aktivität (Mo-So) + Ziel-Verteilung -->
+        <div class="card">
+          <div class="card-head">
+            <h3>Wochen-Aktivität &amp; Zeitverteilung</h3>
+            <span class="week-badge" id="reflect-peak-badge">Mo–So</span>
+          </div>
+          <div id="reflect-week-chart" class="week-bar-chart"></div>
+          <div id="reflect-goal-breakdown" class="goal-breakdown-wrap"></div>
+        </div>
+
+        <!-- Samsung Health (Schlaf, Puls, Distanz, Schritte & Training) -->
         <div class="card" id="reflect-health-card">
           <div class="card-head">
-            <h3>Samsung Health (Schlaf &amp; Training)</h3>
+            <h3>Gesundheit &amp; Erholung (Samsung Health)</h3>
             <span class="week-badge" id="reflect-health-status">Health Connect</span>
           </div>
           <div id="reflect-health-grid" class="tracking-summary-grid"></div>
-        </div>
-
-        <!-- Wochen-Balkendiagramm (Mo-So) -->
-        <div class="card">
-          <div class="card-head">
-            <h3>Wochen-Aktivität (Mo–So)</h3>
-            <span class="week-badge" id="reflect-total-week-badge">0.0 h</span>
-          </div>
-          <div id="reflect-week-chart" class="week-bar-chart"></div>
+          <div id="reflect-sleep-stages" class="sleep-stages-wrap"></div>
+          <div id="reflect-steps-chart" class="health-mini-chart-wrap"></div>
         </div>
 
         <!-- Wochenreflexion -->
@@ -414,6 +428,7 @@
       </div>
       <form id="event-form" class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
         <input type="hidden" id="event-id-input" />
+        <input type="hidden" id="event-cal-id-input" value="primary" />
         <label class="field-label">
           <span>Titel</span>
           <input type="text" id="event-summary-input" placeholder="z. B. Meeting, Arzt, Training..." required />

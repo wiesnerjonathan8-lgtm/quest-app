@@ -151,7 +151,13 @@
     try {
       const zipInfo = await window.QuestCloudSync.fetchHealthConnectZip();
       if (!zipInfo || !zipInfo.buffer) return;
-      if (healthData.modifiedTime && healthData.modifiedTime === zipInfo.modifiedTime && (healthData.sleep.length || healthData.workouts.length)) {
+      if (
+        healthData.modifiedTime &&
+        healthData.modifiedTime === zipInfo.modifiedTime &&
+        healthData.heartRateByDate &&
+        healthData.distanceKmByDate &&
+        (healthData.sleep.length || healthData.workouts.length)
+      ) {
         return;
       }
       const parsed = await window.QuestHealthConnect.parseHealthConnectZip(zipInfo.buffer);
@@ -159,8 +165,116 @@
       localStorage.setItem(HEALTH_CACHE_KEY, JSON.stringify(healthData));
       renderCalendar();
       renderReflect();
+      syncQuestEntriesToGoogleCalendar();
     } catch (err) {
       console.warn('Health Connect sync skipped:', err);
+    }
+  }
+
+  async function syncSingleEntryToGoogleCalendar(entry) {
+    if (!entry || !window.QuestCloudSync || !window.QuestCloudSync.isSignedIn() || !window.QuestCloudSync.upsertQuestCalendarEntry) return;
+    try {
+      const task = entry.taskId ? state.tasks.find((t) => t.id === entry.taskId) : null;
+      const goal = getGoal(entry.goalId || (task && task.goalId));
+      const title = entry.title || (task ? task.title : (goal ? goal.title : 'Quest'));
+      const desc = goal ? `Quest · Ziel: ${goal.title}` : 'Quest Focus';
+      const evId = await window.QuestCloudSync.upsertQuestCalendarEntry({
+        key: entry.id,
+        keyType: 'questEntryId',
+        googleEventId: entry.googleEventId || null,
+        summary: title,
+        description: desc,
+        startIso: entry.startedAt,
+        endIso: entry.endedAt || entry.startedAt
+      });
+      if (evId && entry.googleEventId !== evId) {
+        entry.googleEventId = evId;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      }
+    } catch (err) {
+      console.warn('Single Quest calendar mirror failed:', err);
+    }
+  }
+
+  let questCalSyncInFlight = false;
+  async function syncQuestEntriesToGoogleCalendar() {
+    if (questCalSyncInFlight) return;
+    if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn() || !window.QuestCloudSync.fetchQuestMirrorIndex) return;
+    questCalSyncInFlight = true;
+    try {
+      const { calId, byKey } = await window.QuestCloudSync.fetchQuestMirrorIndex(21);
+      if (!calId) return;
+      const cutoffMs = Date.now() - 21 * 86400000;
+      let stateChanged = false;
+
+      // 1. Mirror recent Quest sessions & completed 30-min task blocks
+      const recentEntries = state.timeEntries.filter((e) => new Date(e.startedAt).getTime() >= cutoffMs);
+      for (const entry of recentEntries) {
+        const existingEv = byKey.get(entry.id);
+        if (existingEv) {
+          if (entry.googleEventId !== existingEv.id) {
+            entry.googleEventId = existingEv.id;
+            stateChanged = true;
+          }
+          continue;
+        }
+        const task = entry.taskId ? state.tasks.find((t) => t.id === entry.taskId) : null;
+        const goal = getGoal(entry.goalId || (task && task.goalId));
+        const title = entry.title || (task ? task.title : (goal ? goal.title : 'Quest'));
+        const evId = await window.QuestCloudSync.upsertQuestCalendarEntry({
+          key: entry.id,
+          keyType: 'questEntryId',
+          googleEventId: entry.googleEventId || null,
+          summary: title,
+          description: goal ? `Quest · Ziel: ${goal.title}` : 'Quest Focus',
+          startIso: entry.startedAt,
+          endIso: entry.endedAt || entry.startedAt
+        });
+        if (evId) {
+          entry.googleEventId = evId;
+          stateChanged = true;
+        }
+      }
+
+      // 2. Mirror recent standalone Samsung Health workouts & sleep (last 14 days)
+      const healthCutoff = Date.now() - 14 * 86400000;
+      const { standaloneWorkouts } = getReconciledHealthWorkouts();
+      for (const w of standaloneWorkouts) {
+        if (!w.startMs || !w.endMs || w.startMs < healthCutoff) continue;
+        const hKey = w.id || `hc-w-${w.startMs}`;
+        if (byKey.has(hKey)) continue;
+        await window.QuestCloudSync.upsertQuestCalendarEntry({
+          key: hKey,
+          keyType: 'questHealthId',
+          summary: `🏋️ ${w.title}`,
+          description: `Samsung Health Training (${w.durationMinutes} Min.)`,
+          startIso: new Date(w.startMs).toISOString(),
+          endIso: new Date(w.endMs).toISOString()
+        });
+      }
+      for (const s of healthData.sleep || []) {
+        if (!s.startMs || !s.endMs || s.endMs < healthCutoff) continue;
+        const hKey = s.id || `hc-s-${s.startMs}`;
+        if (byKey.has(hKey)) continue;
+        const h = Math.floor(s.durationMinutes / 60);
+        const m = s.durationMinutes % 60;
+        await window.QuestCloudSync.upsertQuestCalendarEntry({
+          key: hKey,
+          keyType: 'questHealthId',
+          summary: `🌙 Schlaf (${h}h ${String(m).padStart(2, '0')}m)`,
+          description: 'Samsung Health Schlaf',
+          startIso: new Date(s.startMs).toISOString(),
+          endIso: new Date(s.endMs).toISOString()
+        });
+      }
+
+      if (stateChanged) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      }
+    } catch (err) {
+      console.warn('Quest calendar mirror skipped:', err);
+    } finally {
+      questCalSyncInFlight = false;
     }
   }
 
@@ -341,6 +455,7 @@
       loadCalendarEventsForWeek();
       loadHealthConnectData();
       syncGoogleTasks();
+      syncQuestEntriesToGoogleCalendar();
     } catch (err) {
       console.error('Google Drive Sync Error:', err);
       setSyncUi('error', navigator.onLine ? 'Sync-Fehler' : 'Offline');
@@ -586,7 +701,7 @@
     const resolvedGoalId = goalId || (task ? task.goalId : null);
     const goal = resolvedGoalId ? getGoal(resolvedGoalId) : null;
     const resolvedTitle = title || (task ? task.title : (goal ? goal.title : 'Quest'));
-    state.timeEntries.push({
+    const newEntry = {
       id: uid('te'),
       taskId: taskId || null,
       goalId: resolvedGoalId,
@@ -594,11 +709,13 @@
       startedAt: new Date(startedAt).toISOString(),
       endedAt: new Date(endedAt).toISOString(),
       durationSeconds
-    });
+    };
+    state.timeEntries.push(newEntry);
     state.activeTimer = null;
     state.pausedFocus = keepPaused ? { taskId: taskId || null, goalId: resolvedGoalId, title: resolvedTitle } : null;
     saveState();
     renderAll();
+    syncSingleEntryToGoogleCalendar(newEntry);
   }
 
   function activateTask(taskId, autoStart = false) {
@@ -650,7 +767,7 @@
       endDt = new Date(startDt.getTime() + durMin * 60000);
     }
 
-    state.timeEntries.push({
+    const quickEntry = {
       id: uid('te'),
       taskId: task.id,
       goalId: task.goalId || null,
@@ -659,7 +776,9 @@
       endedAt: endDt.toISOString(),
       durationSeconds: durMin * 60,
       isQuickComplete: true
-    });
+    };
+    state.timeEntries.push(quickEntry);
+    syncSingleEntryToGoogleCalendar(quickEntry);
   }
 
   function completeTaskById(taskId, onDate = todayIso()) {
@@ -1379,16 +1498,31 @@
       const allDayEvents = dayEvents.filter((ev) => ev.isAllDay);
       const timedEvents = dayEvents.filter((ev) => !ev.isAllDay);
       const dayQuests = allQuestSessions.filter((q) => q.date === d.iso);
+      const dayOpenTasks = sortDayTasks(
+        state.tasks.filter((t) => taskAppearsOnDate(t, d.iso) && !isTaskDoneOnDate(t, d.iso)),
+        d.iso
+      );
+      const allDayOpenTasks = dayOpenTasks.filter((t) => !t.scheduledTime);
+      const timedOpenTasks = dayOpenTasks.filter((t) => !!t.scheduledTime);
       const daySleep = (healthData.sleep || []).filter((s) => s.date === d.iso);
       const dayWorkouts = standaloneWorkouts.filter((w) => w.date === d.iso);
       const daySteps = healthData.stepsByDate && healthData.stepsByDate[d.iso];
       const dayKcal = healthData.caloriesByDate && healthData.caloriesByDate[d.iso];
+      const dayDist = healthData.distanceKmByDate && healthData.distanceKmByDate[d.iso];
+      const dayHr = healthData.heartRateByDate && healthData.heartRateByDate[d.iso];
 
       const metricsParts = [];
       if (daySteps) metricsParts.push(`👟 ${Number(daySteps).toLocaleString('de-DE')}`);
-      if (dayKcal) metricsParts.push(`🔥 ${dayKcal} kcal`);
+      if (dayDist) metricsParts.push(`${dayDist.toFixed(1)} km`);
+      if (dayKcal) metricsParts.push(`🔥 ${dayKcal}`);
+      const metricsTitle = [
+        daySteps ? `Schritte: ${Number(daySteps).toLocaleString('de-DE')}` : '',
+        dayDist ? `Distanz: ${dayDist.toFixed(2)} km` : '',
+        dayKcal ? `Aktiv-Kalorien: ${dayKcal} kcal` : '',
+        dayHr ? `Puls: Min ${dayHr.min} / Ø ${dayHr.avg} / Max ${dayHr.max} bpm` : ''
+      ].filter(Boolean).join(' · ');
       const metricsPillHtml = metricsParts.length
-        ? `<div class="cal-metrics-pill" title="Samsung Health Tageswerte">${metricsParts.join(' · ')}</div>`
+        ? `<div class="cal-metrics-pill" title="${escapeHtml(metricsTitle)}">${metricsParts.join(' · ')}</div>`
         : '';
 
       const sleepPillsHtml = daySleep.map((s) => {
@@ -1397,8 +1531,14 @@
         return `<div class="cal-sleep-pill" title="Schlaf ${s.startTime}–${s.endTime}">🌙 ${h}h ${String(m).padStart(2, '0')}m</div>`;
       }).join('');
 
-      const allDayHtml = metricsPillHtml + sleepPillsHtml + allDayEvents.map((ev) =>
-        `<div class="cal-allday-chip" data-edit-event-id="${escapeHtml(ev.id)}" title="${escapeHtml(ev.summary)}">${escapeHtml(ev.summary)}</div>`
+      const openTaskChipsHtml = allDayOpenTasks.map((t) => {
+        const goal = getGoal(t.goalId);
+        const color = getGoalColor(goal);
+        return `<div class="cal-task-chip" data-cal-task-id="${escapeHtml(t.id)}" style="border-left-color:${color};" title="Aufgabe bearbeiten: ${escapeHtml(t.title)}">○ ${escapeHtml(t.title)}</div>`;
+      }).join('');
+
+      const allDayHtml = metricsPillHtml + sleepPillsHtml + openTaskChipsHtml + allDayEvents.map((ev) =>
+        `<div class="cal-allday-chip" data-edit-event-id="${escapeHtml(ev.id)}" style="border-left-color:${escapeHtml(ev.calendarColor || '#38bdf8')};" title="${escapeHtml(ev.calendarName || 'Google Kalender')}: ${escapeHtml(ev.summary)}">${escapeHtml(ev.summary)}</div>`
       ).join('');
 
       const sleepBlocksHtml = daySleep.map((s) => {
@@ -1425,6 +1565,19 @@
           </div>`;
       }).join('');
 
+      const plannedTaskBlocksHtml = timedOpenTasks.map((t) => {
+        const sMin = timeStrToMinutes(t.scheduledTime);
+        const dur = Math.max(20, Number(t.estimatedMinutes) || 30);
+        const { top, height } = clampBlock(sMin, sMin + dur);
+        const goal = getGoal(t.goalId);
+        const color = getGoalColor(goal);
+        return `
+          <div class="cal-block planned-task-block" data-cal-task-id="${escapeHtml(t.id)}" style="top:${top}px;height:${height}px;border-left-color:${color};" title="Geplante Aufgabe (${t.scheduledTime}): ${escapeHtml(t.title)} · Klick zum Bearbeiten">
+            <span class="cal-block-time">○ ${escapeHtml(t.scheduledTime)}</span>
+            <span class="cal-block-title">${escapeHtml(t.title)}</span>
+          </div>`;
+      }).join('');
+
       const questBlocksHtml = dayQuests.map((q) => {
         const sMin = timeStrToMinutes(q.startTime);
         const eMin = Math.max(sMin + 10, timeStrToMinutes(q.endTime));
@@ -1443,8 +1596,9 @@
         const sMin = timeStrToMinutes(ev.startTime);
         const eMin = Math.max(sMin + 15, timeStrToMinutes(ev.endTime));
         const { top, height } = clampBlock(sMin, eMin);
+        const c = escapeHtml(ev.calendarColor || '#38bdf8');
         return `
-          <div class="cal-block gcal-block" data-edit-event-id="${escapeHtml(ev.id)}" style="top:${top}px;height:${height}px;" title="Bearbeiten: ${escapeHtml(ev.summary)}">
+          <div class="cal-block gcal-block" data-edit-event-id="${escapeHtml(ev.id)}" style="top:${top}px;height:${height}px;border-color:${c};" title="${escapeHtml(ev.calendarName || 'Google Kalender')}: ${escapeHtml(ev.summary)}">
             <span class="cal-block-time">${ev.startTime}–${ev.endTime}</span>
             <span class="cal-block-title">${escapeHtml(ev.summary)}</span>
           </div>`;
@@ -1466,6 +1620,7 @@
           <div class="cal-day-track" data-cal-drop-date="${d.iso}">
             ${sleepBlocksHtml}
             ${workoutBlocksHtml}
+            ${plannedTaskBlocksHtml}
             ${questBlocksHtml}
             ${gcalBlocksHtml}
             ${nowLineHtml}
@@ -1492,69 +1647,111 @@
 
   function renderReflect() {
     const weekKey = getIsoWeekKey();
+    const prevWeekDays = getWeekDays(-1);
+    const prevWeekKey = getIsoWeekKey(prevWeekDays[0].dateObj);
     document.getElementById('reflect-week-badge').textContent = weekKey;
+    const fmtMin = (m) => `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, '0')}m`;
 
-    // Samsung Health Summary
-    const healthGrid = document.getElementById('reflect-health-grid');
-    if (healthGrid) {
-      const sleeps = healthData.sleep || [];
-      const workouts = healthData.workouts || [];
-      const stepsEntries = Object.entries(healthData.stepsByDate || {}).sort((a, b) => b[0].localeCompare(a[0]));
-      const kcalEntries = Object.entries(healthData.caloriesByDate || {}).sort((a, b) => b[0].localeCompare(a[0]));
-      const lastSleep = sleeps[0];
-      const avgSteps = stepsEntries.length
-        ? Math.round(stepsEntries.slice(0, 7).reduce((a, b) => a + b[1], 0) / Math.min(7, stepsEntries.length))
-        : 0;
-      const avgKcal = kcalEntries.length
-        ? Math.round(kcalEntries.slice(0, 7).reduce((a, b) => a + b[1], 0) / Math.min(7, kcalEntries.length))
-        : 0;
-      const weekWorkouts = workouts.filter((w) => isSameIsoWeek(w.date, weekKey));
-      const weekWorkMin = weekWorkouts.reduce((a, b) => a + b.durationMinutes, 0);
-
-      const fmtMin = (m) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
-      const statusEl = document.getElementById('reflect-health-status');
-      if (statusEl) {
-        statusEl.textContent = (stepsEntries.length || workouts.length || sleeps.length)
-          ? `${stepsEntries.length} Tage · ${workouts.length} Workouts`
-          : 'Warte auf Health Connect.zip';
-      }
-
-      healthGrid.innerHTML = `
-        <div class="track-box">
-          <div class="track-box-label">👟 Ø Schritte (7 Tage)</div>
-          <div class="track-box-value">${avgSteps ? avgSteps.toLocaleString('de-DE') : '—'}</div>
-          <div class="track-box-sub">${stepsEntries[0] ? `Letzter Tag (${stepsEntries[0][0]}): ${stepsEntries[0][1].toLocaleString('de-DE')}` : 'Noch keine Schritte'}</div>
-        </div>
-        <div class="track-box">
-          <div class="track-box-label">🔥 Ø Aktiv-Kalorien (7T)</div>
-          <div class="track-box-value">${avgKcal ? `${avgKcal} kcal` : '—'}</div>
-          <div class="track-box-sub">${kcalEntries[0] ? `Letzter Tag (${kcalEntries[0][0]}): ${kcalEntries[0][1]} kcal` : 'Noch keine Kalorien'}</div>
-        </div>
-        <div class="track-box">
-          <div class="track-box-label">🌙 Letzter Schlaf</div>
-          <div class="track-box-value">${lastSleep ? fmtMin(lastSleep.durationMinutes) : '—'}</div>
-          <div class="track-box-sub">${lastSleep ? `${lastSleep.date} (${lastSleep.startTime}–${lastSleep.endTime})` : 'Noch keine Schlafdaten'}</div>
-        </div>
-        <div class="track-box">
-          <div class="track-box-label">🏋️ Training (Woche)</div>
-          <div class="track-box-value">${weekWorkouts.length}x (${fmtMin(weekWorkMin)})</div>
-          <div class="track-box-sub">Gesamt in ${weekKey}</div>
-        </div>`;
-    }
-
-    // Weekly Bar Chart (Mo-So)
+    // --- 1. Weekly Productivity KPIs + Delta vs Last Week ---
     const days = getWeekDays(0);
     const dayHours = days.map((d) => ({ ...d, hrs: getDayLoggedSeconds(d.iso) / 3600 }));
     const totalWeekHrs = dayHours.reduce((a, b) => a + b.hrs, 0);
-    const maxHrs = Math.max(1, ...dayHours.map((d) => d.hrs));
+    const prevWeekHrs = prevWeekDays.reduce((a, d) => a + getDayLoggedSeconds(d.iso) / 3600, 0);
+    const deltaHrs = totalWeekHrs - prevWeekHrs;
+
+    const weekDoneCount = state.tasks.filter((t) => {
+      if (t.status === 'done' && t.completedAt && isSameIsoWeek(t.completedAt, weekKey)) return true;
+      return false;
+    }).length + state.tasks.reduce((acc, t) => {
+      if (Array.isArray(t.completedDates)) {
+        return acc + t.completedDates.filter((dt) => isSameIsoWeek(dt, weekKey)).length;
+      }
+      return acc;
+    }, 0);
+
+    const weekGoals = state.goals.filter((g) => !g.period || g.period === 'week');
+    const goalTargetSum = weekGoals.reduce((a, g) => a + (Number(g.weeklyTargetHours) || 0), 0);
+    const goalAchievedSum = weekGoals.reduce((a, g) => a + Math.min(Number(g.weeklyTargetHours) || 0, getGoalWeekSeconds(g.id, weekKey) / 3600), 0);
+    const overallGoalPct = goalTargetSum > 0 ? Math.round((goalAchievedSum / goalTargetSum) * 100) : 0;
+
+    // Streak: consecutive days up to today (or yesterday) with logged time or completed task
+    let streakDays = 0;
+    for (let i = 0; i < 60; i++) {
+      const dt = new Date();
+      dt.setDate(dt.getDate() - i);
+      const off = dt.getTimezoneOffset() * 60000;
+      const iso = new Date(dt.getTime() - off).toISOString().slice(0, 10);
+      const hasActivity = getDayLoggedSeconds(iso) > 0 || state.tasks.some((t) =>
+        (t.completedAt && isoToLocalDate(t.completedAt) === iso) ||
+        (Array.isArray(t.completedDates) && t.completedDates.includes(iso))
+      );
+      if (hasActivity) streakDays += 1;
+      else if (i > 0) break;
+    }
+
+    // Peak focus hour across last 21 days
+    const hourBuckets = new Array(24).fill(0);
+    const threeWeeksAgo = Date.now() - 21 * 86400000;
+    for (const e of state.timeEntries) {
+      const st = new Date(e.startedAt);
+      if (st.getTime() < threeWeeksAgo) continue;
+      hourBuckets[st.getHours()] += (e.durationSeconds || 0);
+    }
+    let peakHour = -1;
+    let peakSec = 0;
+    for (let h = 0; h < 24; h++) {
+      if (hourBuckets[h] > peakSec) {
+        peakSec = hourBuckets[h];
+        peakHour = h;
+      }
+    }
+    const bestDay = dayHours.reduce((best, cur) => (cur.hrs > best.hrs ? cur : best), { shortName: '—', hrs: 0 });
 
     const totalBadge = document.getElementById('reflect-total-week-badge');
     if (totalBadge) totalBadge.textContent = `${totalWeekHrs.toFixed(1)} h`;
+    const peakBadge = document.getElementById('reflect-peak-badge');
+    if (peakBadge) {
+      peakBadge.textContent = peakHour >= 0
+        ? `Peak: ${String(peakHour).padStart(2, '0')}–${String((peakHour + 2) % 24).padStart(2, '0')} Uhr`
+        : 'Mo–So';
+    }
 
+    const kpiGrid = document.getElementById('reflect-kpi-grid');
+    if (kpiGrid) {
+      const deltaBadge = prevWeekHrs > 0
+        ? `<span class="kpi-delta ${deltaHrs >= 0 ? 'up' : 'down'}">${deltaHrs >= 0 ? '▲' : '▼'} ${Math.abs(deltaHrs).toFixed(1)}h</span>`
+        : '';
+      kpiGrid.innerHTML = `
+        <div class="track-box">
+          <div class="track-box-label">⏱ Fokus (${weekKey})</div>
+          <div class="track-box-value">${totalWeekHrs.toFixed(1)} h${deltaBadge}</div>
+          <div class="track-box-sub">${prevWeekHrs > 0 ? `Vorwoche (${prevWeekKey}): ${prevWeekHrs.toFixed(1)} h` : 'Erste aktive Woche'}</div>
+        </div>
+        <div class="track-box">
+          <div class="track-box-label">🎯 Ziel-Erfüllung</div>
+          <div class="track-box-value">${overallGoalPct}%</div>
+          <div class="track-box-sub">${goalAchievedSum.toFixed(1)} / ${goalTargetSum.toFixed(1)} h Wochenziele</div>
+        </div>
+        <div class="track-box">
+          <div class="track-box-label">✓ Erledigte Quests</div>
+          <div class="track-box-value">${weekDoneCount}</div>
+          <div class="track-box-sub">${bestDay.hrs > 0 ? `Stärkster Tag: ${bestDay.shortName} (${bestDay.hrs.toFixed(1)}h)` : 'Noch keine Einträge'}</div>
+        </div>
+        <div class="track-box">
+          <div class="track-box-label">🔥 Fokus-Serie</div>
+          <div class="track-box-value">${streakDays} ${streakDays === 1 ? 'Tag' : 'Tage'}</div>
+          <div class="track-box-sub">${peakHour >= 0 ? `Beste Fokus-Zeit: ab ${String(peakHour).padStart(2, '0')}:00` : 'Starte eine Session'}</div>
+        </div>`;
+    }
+
+    // --- 2. Weekly Bar Chart (Mo-So) + Goal Time Distribution ---
+    const maxHrs = Math.max(1, ...dayHours.map((d) => d.hrs));
     const chartEl = document.getElementById('reflect-week-chart');
     if (chartEl) {
       chartEl.innerHTML = dayHours.map((d) => {
         const pct = Math.round((d.hrs / maxHrs) * 100);
+        const st = healthData.stepsByDate && healthData.stepsByDate[d.iso];
+        const stLbl = st ? `${(st / 1000).toFixed(1)}k` : '';
         return `
           <div class="bar-col">
             <span class="bar-val">${d.hrs > 0 ? d.hrs.toFixed(1) : ''}</span>
@@ -1562,19 +1759,220 @@
               <div class="bar-fill" style="height:${pct}%"></div>
             </div>
             <span class="bar-day">${d.shortName}</span>
+            ${stLbl ? `<span class="bar-sub">👟${stLbl}</span>` : ''}
           </div>`;
       }).join('');
     }
 
-    // Weekly reflection goals recap
+    const breakdownEl = document.getElementById('reflect-goal-breakdown');
+    if (breakdownEl) {
+      const buckets = state.goals.map((g) => ({
+        title: g.title,
+        color: getGoalColor(g),
+        hrs: getGoalWeekSeconds(g.id, weekKey) / 3600
+      })).filter((b) => b.hrs > 0);
+      const goalHrsTotal = buckets.reduce((a, b) => a + b.hrs, 0);
+      const otherHrs = Math.max(0, totalWeekHrs - goalHrsTotal);
+      if (otherHrs > 0.05) {
+        buckets.push({ title: 'Ohne Ziel', color: '#64748b', hrs: otherHrs });
+      }
+      const sumHrs = buckets.reduce((a, b) => a + b.hrs, 0);
+      if (sumHrs > 0) {
+        const segs = buckets.map((b) => {
+          const pct = Math.max(2, Math.round((b.hrs / sumHrs) * 100));
+          return `<div class="goal-dist-seg" style="width:${pct}%;background:${b.color};" title="${escapeHtml(b.title)}: ${b.hrs.toFixed(1)}h (${pct}%)"></div>`;
+        }).join('');
+        const legend = buckets.map((b) => {
+          const pct = Math.round((b.hrs / sumHrs) * 100);
+          return `<span class="goal-dist-item"><span class="area-dot" style="background:${b.color};"></span><strong>${escapeHtml(b.title)}</strong> ${b.hrs.toFixed(1)}h (${pct}%)</span>`;
+        }).join('');
+        breakdownEl.innerHTML = `
+          <div class="section-kicker">Zeitverteilung nach Zielen (${weekKey})</div>
+          <div class="goal-dist-bar">${segs}</div>
+          <div class="goal-dist-legend">${legend}</div>`;
+      } else {
+        breakdownEl.innerHTML = `<p class="hint-text">Noch keine getrackten Sessions in ${weekKey}.</p>`;
+      }
+    }
+
+    // --- 3. Samsung Health Deep Dive ---
+    const sleeps = healthData.sleep || [];
+    const workouts = healthData.workouts || [];
+    const stepsEntries = Object.entries(healthData.stepsByDate || {}).sort((a, b) => b[0].localeCompare(a[0]));
+    const kcalEntries = Object.entries(healthData.caloriesByDate || {}).sort((a, b) => b[0].localeCompare(a[0]));
+    const distEntries = Object.entries(healthData.distanceKmByDate || {}).sort((a, b) => b[0].localeCompare(a[0]));
+    const hrEntries = Object.entries(healthData.heartRateByDate || {}).sort((a, b) => b[0].localeCompare(a[0]));
+    const spo2Entries = Object.entries(healthData.spo2ByDate || {}).sort((a, b) => b[0].localeCompare(a[0]));
+
+    const lastSleep = sleeps[0];
+    const avgSleepMin = sleeps.length
+      ? Math.round(sleeps.slice(0, 7).reduce((a, s) => a + s.durationMinutes, 0) / Math.min(7, sleeps.length))
+      : 0;
+    const avgSteps = stepsEntries.length
+      ? Math.round(stepsEntries.slice(0, 7).reduce((a, b) => a + b[1], 0) / Math.min(7, stepsEntries.length))
+      : 0;
+    const avgKcal = kcalEntries.length
+      ? Math.round(kcalEntries.slice(0, 7).reduce((a, b) => a + b[1], 0) / Math.min(7, kcalEntries.length))
+      : 0;
+    const weekDistKm = distEntries.slice(0, 7).reduce((a, b) => a + b[1], 0);
+    const avgDistKm = distEntries.length ? weekDistKm / Math.min(7, distEntries.length) : 0;
+    const avgRestHr = hrEntries.length
+      ? Math.round(hrEntries.slice(0, 7).reduce((a, b) => a + (b[1].min || 0), 0) / Math.min(7, hrEntries.length))
+      : 0;
+    const avgMeanHr = hrEntries.length
+      ? Math.round(hrEntries.slice(0, 7).reduce((a, b) => a + (b[1].avg || 0), 0) / Math.min(7, hrEntries.length))
+      : 0;
+    const maxWeekHr = hrEntries.length
+      ? Math.max(...hrEntries.slice(0, 7).map((b) => b[1].max || 0))
+      : 0;
+    const lastSpo2 = spo2Entries[0];
+
+    const weekWorkouts = workouts.filter((w) => isSameIsoWeek(w.date, weekKey));
+    const weekWorkMin = weekWorkouts.reduce((a, b) => a + b.durationMinutes, 0);
+
+    const statusEl = document.getElementById('reflect-health-status');
+    if (statusEl) {
+      statusEl.textContent = (stepsEntries.length || workouts.length || sleeps.length || hrEntries.length)
+        ? `${stepsEntries.length} Tage · ${hrEntries.length} Puls-Tage · ${workouts.length} Workouts`
+        : 'Warte auf Health Connect.zip';
+    }
+
+    const healthGrid = document.getElementById('reflect-health-grid');
+    if (healthGrid) {
+      healthGrid.innerHTML = `
+        <div class="track-box">
+          <div class="track-box-label">🌙 Schlaf (Letzter / Ø)</div>
+          <div class="track-box-value">${lastSleep ? fmtMin(lastSleep.durationMinutes) : '—'}</div>
+          <div class="track-box-sub">${lastSleep ? `${lastSleep.startTime}–${lastSleep.endTime}${avgSleepMin ? ` · Ø ${fmtMin(avgSleepMin)}` : ''}` : 'Noch keine Schlafdaten'}</div>
+        </div>
+        <div class="track-box">
+          <div class="track-box-label">❤️ Ruhepuls / Ø Puls (7T)</div>
+          <div class="track-box-value">${avgRestHr ? `${avgRestHr} / ${avgMeanHr} bpm` : '—'}</div>
+          <div class="track-box-sub">${maxWeekHr ? `Max 7T: ${maxWeekHr} bpm${lastSpo2 ? ` · SpO2 ${lastSpo2[1]}%` : ''}` : 'Noch keine Pulsdaten'}</div>
+        </div>
+        <div class="track-box">
+          <div class="track-box-label">👟 Schritte &amp; Distanz (7T)</div>
+          <div class="track-box-value">${avgSteps ? avgSteps.toLocaleString('de-DE') : '—'}</div>
+          <div class="track-box-sub">${avgDistKm ? `Ø ${avgDistKm.toFixed(1)} km/Tag (${weekDistKm.toFixed(1)} km / 7T)` : 'Noch keine Schritte'}</div>
+        </div>
+        <div class="track-box">
+          <div class="track-box-label">🔥 Kalorien &amp; Training</div>
+          <div class="track-box-value">${avgKcal ? `${avgKcal} kcal/T` : '—'}</div>
+          <div class="track-box-sub">${weekWorkouts.length}x Training (${fmtMin(weekWorkMin)}) in ${weekKey}</div>
+        </div>`;
+    }
+
+    // Sleep Stages bar for latest sleep with stages
+    const stagesEl = document.getElementById('reflect-sleep-stages');
+    if (stagesEl) {
+      const sleepWithStages = sleeps.find((s) => s.stages && (s.stages.deep + s.stages.rem + s.stages.light) > 0);
+      if (sleepWithStages) {
+        const st = sleepWithStages.stages;
+        const tot = Math.max(1, st.deep + st.rem + st.light + st.awake);
+        const deepPct = Math.round((st.deep / tot) * 100);
+        const remPct = Math.round((st.rem / tot) * 100);
+        const lightPct = Math.round((st.light / tot) * 100);
+        const awakePct = Math.max(0, 100 - deepPct - remPct - lightPct);
+        const recoveryPct = deepPct + remPct;
+        stagesEl.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="section-kicker">Schlafphasen (${sleepWithStages.date})</span>
+            <span class="week-badge">${recoveryPct}% Tief + REM</span>
+          </div>
+          <div class="sleep-stage-bar">
+            ${deepPct ? `<div class="stage-deep" style="width:${deepPct}%"></div>` : ''}
+            ${remPct ? `<div class="stage-rem" style="width:${remPct}%"></div>` : ''}
+            ${lightPct ? `<div class="stage-light" style="width:${lightPct}%"></div>` : ''}
+            ${awakePct ? `<div class="stage-awake" style="width:${awakePct}%"></div>` : ''}
+          </div>
+          <div class="sleep-stage-legend">
+            <span><span class="area-dot" style="background:#3b82f6;"></span>Tief: ${fmtMin(st.deep)} (${deepPct}%)</span>
+            <span><span class="area-dot" style="background:#22d3ee;"></span>REM: ${fmtMin(st.rem)} (${remPct}%)</span>
+            <span><span class="area-dot" style="background:#64748b;"></span>Leicht: ${fmtMin(st.light)} (${lightPct}%)</span>
+            <span><span class="area-dot" style="background:#f28b82;"></span>Wach: ${fmtMin(st.awake)} (${awakePct}%)</span>
+          </div>`;
+      } else {
+        stagesEl.innerHTML = '';
+      }
+    }
+
+    // 7-day Steps & Distance mini chart
+    const stepsChartEl = document.getElementById('reflect-steps-chart');
+    if (stepsChartEl) {
+      const last7Steps = stepsEntries.slice(0, 7).reverse();
+      if (last7Steps.length > 0) {
+        const maxS = Math.max(4000, ...last7Steps.map((x) => x[1]));
+        const bars = last7Steps.map(([iso, cnt]) => {
+          const pct = Math.min(100, Math.round((cnt / maxS) * 100));
+          const dist = healthData.distanceKmByDate && healthData.distanceKmByDate[iso];
+          const lbl = iso.slice(8, 10) + '.' + iso.slice(5, 7) + '.';
+          return `
+            <div class="bar-col">
+              <span class="bar-val" style="color:var(--success);">${(cnt / 1000).toFixed(1)}k</span>
+              <div class="bar-fill-wrap"><div class="bar-fill" style="height:${pct}%"></div></div>
+              <span class="bar-day">${lbl}</span>
+              ${dist ? `<span class="bar-sub">${dist.toFixed(1)}km</span>` : ''}
+            </div>`;
+        }).join('');
+        stepsChartEl.innerHTML = `
+          <div class="section-kicker" style="margin-bottom:4px;">Bewegung (Letzte ${last7Steps.length} Tage · Schritte &amp; km)</div>
+          <div class="health-mini-chart">${bars}</div>`;
+      } else {
+        stepsChartEl.innerHTML = '';
+      }
+    }
+
+    // --- 4. Smart Insights ---
+    const insightsEl = document.getElementById('reflect-insights');
+    if (insightsEl) {
+      const insights = [];
+      if (prevWeekHrs > 0) {
+        if (deltaHrs >= 0.5) {
+          insights.push({ cls: 'good', text: `Starke Woche: Du hast bereits ${deltaHrs.toFixed(1)} h mehr Fokuszeit als in ${prevWeekKey}.` });
+        } else if (deltaHrs <= -0.5) {
+          insights.push({ cls: 'warn', text: `Du liegst aktuell ${Math.abs(deltaHrs).toFixed(1)} h hinter Vorwoche (${prevWeekHrs.toFixed(1)} h).` });
+        }
+      }
+      const openGoals = weekGoals
+        .map((g) => ({ title: g.title, rem: Math.max(0, (Number(g.weeklyTargetHours) || 0) - getGoalWeekSeconds(g.id, weekKey) / 3600) }))
+        .filter((x) => x.rem > 0.2)
+        .sort((a, b) => b.rem - a.rem);
+      if (openGoals.length > 0) {
+        insights.push({ cls: '', text: `Größtes offenes Wochenziel: „${openGoals[0].title}“ (${openGoals[0].rem.toFixed(1)} h übrig).` });
+      } else if (weekGoals.length > 0) {
+        insights.push({ cls: 'good', text: 'Alle Wochenziele sind zu 100% erreicht!' });
+      }
+      const sleepWithStages = sleeps.find((s) => s.stages && (s.stages.deep + s.stages.rem) > 0);
+      if (sleepWithStages) {
+        const st = sleepWithStages.stages;
+        const recPct = Math.round(((st.deep + st.rem) / Math.max(1, st.deep + st.rem + st.light + st.awake)) * 100);
+        insights.push({
+          cls: recPct >= 35 ? 'good' : 'warn',
+          text: `Letzter Schlaf (${fmtMin(sleepWithStages.durationMinutes)}): ${recPct}% Tief- & REM-Anteil${avgRestHr ? ` · Ø Ruhepuls ${avgRestHr} bpm` : ''}.`
+        });
+      }
+      if (avgSteps > 0) {
+        insights.push({
+          cls: avgSteps >= 7500 ? 'good' : 'warn',
+          text: avgSteps >= 7500
+            ? `Sehr aktiv: Ø ${avgSteps.toLocaleString('de-DE')} Schritte & ${avgDistKm.toFixed(1)} km pro Tag.`
+            : `Ø ${avgSteps.toLocaleString('de-DE')} Schritte/Tag (${avgDistKm.toFixed(1)} km) – Zielbereich für Energie liegt ab ca. 7.500 Schritten.`
+        });
+      }
+      insightsEl.innerHTML = insights.slice(0, 4).map((ins) =>
+        `<div class="insight-item ${ins.cls}">${escapeHtml(ins.text)}</div>`
+      ).join('');
+    }
+
+    // --- 5. Weekly reflection goals recap & past reflections ---
     document.getElementById('reflect-goals-recap').innerHTML = state.goals.map((g) => {
-      const hrs = getGoalWeekSeconds(g.id, weekKey) / 3600;
+      const hrs = getGoalPeriodSeconds(g) / 3600;
       const pct = Math.min(100, Math.round((hrs / (g.weeklyTargetHours || 1)) * 100));
       return `
         <div class="goal-row" style="margin-bottom:8px;">
           <div class="goal-row-top">
-            <span>${escapeHtml(g.title)}</span>
-            <span class="goal-hours">${hrs.toFixed(1)} / ${g.weeklyTargetHours} h</span>
+            <span>${escapeHtml(g.title)} <span class="recur-badge">${getGoalPeriodLabel(g.period)}</span></span>
+            <span class="goal-hours">${hrs.toFixed(1)} / ${g.weeklyTargetHours} h (${pct}%)</span>
           </div>
           <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
         </div>`;
@@ -1619,6 +2017,8 @@
     const delBtn = document.getElementById('delete-event-btn');
     document.getElementById('event-modal-title').textContent = ev ? 'Termin bearbeiten' : 'Neuer Google-Kalender-Termin';
     document.getElementById('event-id-input').value = ev ? ev.id : '';
+    const calIdInput = document.getElementById('event-cal-id-input');
+    if (calIdInput) calIdInput.value = (ev && ev.calendarId) || 'primary';
     document.getElementById('event-summary-input').value = ev ? ev.summary : '';
     document.getElementById('event-date-input').value = (ev && ev.date) || todayIso();
     document.getElementById('event-start-input').value = (ev && ev.startTime) || '10:00';
@@ -2207,6 +2607,7 @@
       closeSessionModal();
       saveState();
       renderAll();
+      syncSingleEntryToGoogleCalendar(entry);
       showToast('Session aktualisiert.');
     });
 
@@ -2214,6 +2615,10 @@
       const id = document.getElementById('session-id-input').value;
       if (!id) return;
       if (!confirm('Diese getrackte Session wirklich löschen?')) return;
+      const targetEntry = state.timeEntries.find((x) => x.id === id);
+      if (targetEntry && targetEntry.googleEventId && window.QuestCloudSync && window.QuestCloudSync.deleteQuestCalendarEntry) {
+        window.QuestCloudSync.deleteQuestCalendarEntry(targetEntry.googleEventId);
+      }
       markDeleted(id);
       state.timeEntries = state.timeEntries.filter((x) => x.id !== id);
       closeSessionModal();
@@ -2229,10 +2634,22 @@
         openSessionModal(sessEl.dataset.editSessionId);
         return;
       }
+      const taskEl = e.target.closest('[data-cal-task-id]');
+      if (taskEl) {
+        const task = state.tasks.find((t) => t.id === taskEl.dataset.calTaskId);
+        if (task) openTaskModal(task.scheduledDate || todayIso(), task);
+        return;
+      }
       const el = e.target.closest('[data-edit-event-id]');
       if (!el) return;
       const ev = calendarEvents.find((item) => item.id === el.dataset.editEventId);
-      if (ev) openEventModal(ev);
+      if (ev) {
+        if (ev.readOnly) {
+          showToast(`Schreibgeschützter Kalender (${ev.calendarName || 'Google'})`);
+          return;
+        }
+        openEventModal(ev);
+      }
     });
 
     // Drag & Drop for tracked Quest sessions on the Calendar Timeline (15-min snap)
@@ -2283,6 +2700,7 @@
       entry.endedAt = newEnd.toISOString();
       saveState();
       renderAll();
+      syncSingleEntryToGoogleCalendar(entry);
       showToast(`Verschoben auf ${track.dataset.calDropDate} ${isoToLocalHHMM(entry.startedAt)}`);
     });
 
@@ -2298,12 +2716,14 @@
         return;
       }
       const eventId = document.getElementById('event-id-input').value;
+      const calIdEl = document.getElementById('event-cal-id-input');
       const payload = {
         summary: document.getElementById('event-summary-input').value.trim(),
         date: document.getElementById('event-date-input').value,
         startTime: document.getElementById('event-start-input').value,
         endTime: document.getElementById('event-end-input').value,
-        description: document.getElementById('event-desc-input').value.trim()
+        description: document.getElementById('event-desc-input').value.trim(),
+        calendarId: (calIdEl && calIdEl.value) || 'primary'
       };
       try {
         if (eventId) {
@@ -2322,9 +2742,11 @@
 
     document.getElementById('delete-event-btn').addEventListener('click', async () => {
       const eventId = document.getElementById('event-id-input').value;
+      const calIdEl = document.getElementById('event-cal-id-input');
+      const calId = (calIdEl && calIdEl.value) || 'primary';
       if (!eventId || !window.QuestCloudSync) return;
       try {
-        await window.QuestCloudSync.deleteCalendarEvent(eventId);
+        await window.QuestCloudSync.deleteCalendarEvent(eventId, calId);
         closeEventModal();
         showToast('Termin gelöscht.');
         await loadCalendarEventsForWeek();

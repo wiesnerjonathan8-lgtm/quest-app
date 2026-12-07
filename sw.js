@@ -1,4 +1,4 @@
-const CACHE_NAME = 'quest-app-v27';
+const CACHE_NAME = 'quest-app-v28';
 const ASSETS = [
   './',
   './index.html',
