@@ -769,6 +769,34 @@ input:focus, select:focus, textarea:focus {
 .day-task-card.is-done { opacity: 0.45; }
 .day-task-card.is-done .day-task-title { text-decoration: line-through; }
 
+.day-event-card {
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-left: 3px solid #38bdf8;
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+}
+.day-event-card:hover { background: rgba(56, 189, 248, 0.18); }
+.day-event-time {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #bae6fd;
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+.day-event-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #e0f2fe;
+  line-height: 1.25;
+  word-break: break-word;
+}
+
 .day-task-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
 .day-task-badges { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 

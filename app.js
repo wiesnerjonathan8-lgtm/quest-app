@@ -292,19 +292,25 @@
     }
   }
 
-  async function loadCalendarEventsForWeek() {
+  async function loadCalendarEventsForWeek(offsetOverride = null) {
     const hint = document.getElementById('cal-sync-hint');
     if (!window.QuestCloudSync || !window.QuestCloudSync.isSignedIn()) {
       if (hint) hint.textContent = 'Google-Login im Zahnrad aktivieren für Kalender-Termine';
       return;
     }
-    const days = getCalendarDays();
+    const days = offsetOverride !== null ? getWeekDays(offsetOverride) : getCalendarDays();
+    const startIso = days[0].iso;
+    const endIso = days[days.length - 1].iso;
     if (hint) hint.textContent = 'Lade Google Kalender...';
     try {
-      calendarEvents = await window.QuestCloudSync.fetchCalendarEvents(days[0].iso, days[days.length - 1].iso);
+      const fetched = await window.QuestCloudSync.fetchCalendarEvents(startIso, endIso);
+      // Merge into calendarEvents cache (replace only dates inside fetched range)
+      const outside = calendarEvents.filter((ev) => !ev.date || ev.date < startIso || ev.date > endIso);
+      calendarEvents = [...outside, ...fetched];
       localStorage.setItem(GCAL_CACHE_KEY, JSON.stringify(calendarEvents));
-      if (hint) hint.textContent = `${calendarEvents.length} Google-Termine geladen`;
+      if (hint) hint.textContent = `${fetched.length} Google-Termine geladen`;
       renderCalendar();
+      renderWeekBoard();
     } catch (err) {
       console.error('Calendar load error:', err);
       if (hint) hint.textContent = 'Kalender-Fehler (Calendar API aktivieren & neu anmelden)';
@@ -1245,9 +1251,27 @@
         d.iso === today ? 'today' : ''
       ].filter(Boolean).join(' ');
 
-      const tasksHtml = dayTasks.length === 0
+      const dayEvents = calendarEvents
+        .filter((ev) => ev.date === d.iso)
+        .sort((a, b) => {
+          if (a.isAllDay && !b.isAllDay) return -1;
+          if (!a.isAllDay && b.isAllDay) return 1;
+          return (a.startTime || '').localeCompare(b.startTime || '');
+        });
+
+      const eventsHtml = dayEvents.map((ev) => {
+        const c = escapeHtml(ev.calendarColor || '#38bdf8');
+        const timeLbl = ev.isAllDay ? 'Ganztägig' : `${ev.startTime}–${ev.endTime}`;
+        return `
+          <div class="day-event-card" data-edit-event-id="${escapeHtml(ev.id)}" style="border-left-color:${c};" title="${escapeHtml(ev.calendarName || 'Google Kalender')}: ${escapeHtml(ev.summary)}">
+            <div class="day-event-time"><span>📅 ${timeLbl}</span></div>
+            <div class="day-event-title">${escapeHtml(ev.summary)}</div>
+          </div>`;
+      }).join('');
+
+      const tasksHtml = (dayTasks.length === 0 && dayEvents.length === 0)
         ? `<p class="hint-text" style="font-size:0.75rem;margin:4px 0;">Keine Quests</p>`
-        : dayTasks.map((t) => {
+        : eventsHtml + dayTasks.map((t) => {
             const goal = getGoal(t.goalId);
             const color = getGoalColor(goal);
             const doneToday = isTaskDoneOnDate(t, d.iso);
@@ -2406,6 +2430,7 @@
       const b = document.getElementById('week-board-container');
       if (b) b.scrollLeft = 0;
       renderGoalsAndPool();
+      loadCalendarEventsForWeek(weekOffset);
     });
     document.getElementById('week-next-btn').addEventListener('click', () => {
       weekOffset += 1;
@@ -2413,16 +2438,30 @@
       const b = document.getElementById('week-board-container');
       if (b) b.scrollLeft = 0;
       renderGoalsAndPool();
+      loadCalendarEventsForWeek(weekOffset);
     });
     document.getElementById('week-today-btn').addEventListener('click', () => {
       weekOffset = 0;
       planerNeedsScrollToToday = true;
       renderGoalsAndPool();
+      loadCalendarEventsForWeek(0);
     });
 
     // Shared click/change/drag delegation for Weekly Board + Pool
     const goalsSection = document.getElementById('view-goals');
     goalsSection.addEventListener('click', (e) => {
+      const gcalCard = e.target.closest('[data-edit-event-id]');
+      if (gcalCard) {
+        const ev = calendarEvents.find((item) => item.id === gcalCard.dataset.editEventId);
+        if (ev) {
+          if (ev.readOnly) {
+            showToast(`Schreibgeschützter Kalender (${ev.calendarName || 'Google'})`);
+          } else {
+            openEventModal(ev);
+          }
+        }
+        return;
+      }
       const actBtn = e.target.closest('[data-activate-id]');
       if (actBtn) {
         activateTask(actBtn.dataset.activateId, true);
