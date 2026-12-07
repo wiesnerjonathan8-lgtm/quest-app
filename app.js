@@ -38,6 +38,9 @@
   let healthData = loadCachedHealthData();
   let otherTasksCollapsed = false;
   let draggedSessionId = null;
+  let reflectChartRange = 'week'; // 'week' | 'month'
+  let reflectChartOffset = 0; // weeks or months offset from current
+  let reflectSelectedDayIso = null;
 
   // --- YouTube Focus Music Player ---
   const MUSIC_AUTO_KEY = 'quest_focus_music_auto_v1';
@@ -1936,38 +1939,147 @@
         </div>`;
     }
 
-    // --- 2. Weekly Bar Chart (Mo-So) + Goal Time Distribution ---
-    const maxHrs = Math.max(1, ...dayHours.map((d) => d.hrs));
+    // --- 2. Stacked Goals-per-Day Chart (Woche / Monat) + Matching Goal Distribution ---
+    const getDayGoalSecondsMap = (isoDate) => {
+      const map = new Map(); // goalId or '__other__' -> seconds
+      const addSec = (key, sec) => {
+        if (!sec || sec <= 0) return;
+        map.set(key, (map.get(key) || 0) + sec);
+      };
+      for (const e of state.timeEntries) {
+        if (isoToLocalDate(e.startedAt) !== isoDate) continue;
+        const task = e.taskId ? state.tasks.find((t) => t.id === e.taskId) : null;
+        const gid = e.goalId || (task && task.goalId) || '__other__';
+        addSec(gid, e.durationSeconds || 0);
+      }
+      const fitnessGoal = findFitnessGoal();
+      const { standaloneWorkouts } = getReconciledHealthWorkouts();
+      for (const w of standaloneWorkouts) {
+        if (w.date === isoDate) {
+          addSec(fitnessGoal ? fitnessGoal.id : '__other__', (Number(w.durationMinutes) || 0) * 60);
+        }
+      }
+      return map;
+    };
+
+    const getMonthDaysList = (monthOffset = 0) => {
+      const now = new Date();
+      const target = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+      const year = target.getFullYear();
+      const month = target.getMonth();
+      const numDays = new Date(year, month + 1, 0).getDate();
+      const names = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+      const pad = (n) => String(n).padStart(2, '0');
+      const list = [];
+      for (let day = 1; day <= numDays; day++) {
+        const d = new Date(year, month, day);
+        const iso = `${year}-${pad(month + 1)}-${pad(day)}`;
+        list.push({
+          iso,
+          shortName: String(day),
+          weekdayName: names[d.getDay()],
+          label: `${pad(day)}.${pad(month + 1)}.`,
+          dateObj: d
+        });
+      }
+      const monthNames = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+      return { days: list, periodLabel: `${monthNames[month]} ${year}` };
+    };
+
+    let chartDays = [];
+    let chartPeriodLabel = '';
+    if (reflectChartRange === 'month') {
+      const m = getMonthDaysList(reflectChartOffset);
+      chartDays = m.days;
+      chartPeriodLabel = m.periodLabel;
+    } else {
+      chartDays = getWeekDays(reflectChartOffset);
+      chartPeriodLabel = getIsoWeekKey(chartDays[0].dateObj);
+    }
+
+    document.querySelectorAll('[data-reflect-range]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.reflectRange === reflectChartRange);
+    });
+    const periodLblEl = document.getElementById('reflect-chart-period-label');
+    if (periodLblEl) periodLblEl.textContent = chartPeriodLabel;
+
+    const goalMetaMap = new Map();
+    for (const g of state.goals) {
+      goalMetaMap.set(g.id, { title: g.title, color: getGoalColor(g) });
+    }
+    goalMetaMap.set('__other__', { title: 'Ohne Ziel', color: '#64748b' });
+
+    const periodGoalTotals = new Map();
+    const chartData = chartDays.map((d) => {
+      const gMap = getDayGoalSecondsMap(d.iso);
+      let totalSec = 0;
+      const segs = [];
+      for (const [gid, sec] of gMap.entries()) {
+        totalSec += sec;
+        periodGoalTotals.set(gid, (periodGoalTotals.get(gid) || 0) + sec);
+        const meta = goalMetaMap.get(gid) || { title: 'Ohne Ziel', color: '#64748b' };
+        segs.push({ gid, title: meta.title, color: meta.color, hrs: sec / 3600 });
+      }
+      segs.sort((a, b) => b.hrs - a.hrs);
+      return { ...d, hrs: totalSec / 3600, segs };
+    });
+
+    const todayStr = todayIso();
+    const maxChartHrs = Math.max(1, ...chartData.map((d) => d.hrs));
     const chartEl = document.getElementById('reflect-week-chart');
     if (chartEl) {
-      chartEl.innerHTML = dayHours.map((d) => {
-        const pct = Math.round((d.hrs / maxHrs) * 100);
-        const st = healthData.stepsByDate && healthData.stepsByDate[d.iso];
+      chartEl.className = reflectChartRange === 'month' ? 'week-bar-chart month-mode' : 'week-bar-chart';
+      if (reflectChartRange === 'month') {
+        chartEl.style.setProperty('--month-days', String(chartData.length));
+      } else {
+        chartEl.style.removeProperty('--month-days');
+      }
+      chartEl.innerHTML = chartData.map((d) => {
+        const segsHtml = d.segs.map((s) => {
+          const segPct = Math.max(2, (s.hrs / maxChartHrs) * 100);
+          return `<div class="bar-seg" style="height:${segPct.toFixed(1)}%;background:${s.color};"></div>`;
+        }).join('');
+        const st = reflectChartRange === 'week' && healthData.stepsByDate && healthData.stepsByDate[d.iso];
         const stLbl = st ? `${(st / 1000).toFixed(1)}k` : '';
+        const tipParts = d.segs.map((s) => `${s.title}: ${s.hrs.toFixed(1)}h`).join(' · ');
+        const tip = `${d.weekdayName || d.shortName} ${d.label}: ${d.hrs.toFixed(1)}h${tipParts ? ' — ' + tipParts : ''}`;
+        const valTxt = d.hrs > 0
+          ? (reflectChartRange === 'month' ? (d.hrs >= 1 ? d.hrs.toFixed(0) : d.hrs.toFixed(1)) : d.hrs.toFixed(1))
+          : '';
         return `
-          <div class="bar-col">
-            <span class="bar-val">${d.hrs > 0 ? d.hrs.toFixed(1) : ''}</span>
-            <div class="bar-fill-wrap">
-              <div class="bar-fill" style="height:${pct}%"></div>
-            </div>
+          <div class="bar-col ${d.iso === todayStr ? 'is-today' : ''}" data-reflect-day="${d.iso}" title="${escapeHtml(tip)}">
+            <span class="bar-val">${valTxt}</span>
+            <div class="bar-fill-wrap">${segsHtml}</div>
             <span class="bar-day">${d.shortName}</span>
             ${stLbl ? `<span class="bar-sub">👟${stLbl}</span>` : ''}
           </div>`;
       }).join('');
     }
 
+    const detailEl = document.getElementById('reflect-day-detail');
+    if (detailEl) {
+      const sel = reflectSelectedDayIso ? chartData.find((d) => d.iso === reflectSelectedDayIso) : null;
+      if (sel) {
+        detailEl.classList.remove('hidden');
+        const items = sel.segs.length
+          ? sel.segs.map((s) => `<span class="goal-dist-item"><span class="area-dot" style="background:${s.color};"></span><strong>${escapeHtml(s.title)}</strong> ${s.hrs.toFixed(1)}h</span>`).join('')
+          : `<span class="hint-text">Keine getrackten Zeiten an diesem Tag</span>`;
+        detailEl.innerHTML = `<strong>${sel.weekdayName || sel.shortName} ${sel.label} (${sel.hrs.toFixed(1)} h):</strong> ${items}`;
+      } else {
+        detailEl.classList.add('hidden');
+        detailEl.innerHTML = '';
+      }
+    }
+
     const breakdownEl = document.getElementById('reflect-goal-breakdown');
     if (breakdownEl) {
-      const buckets = state.goals.map((g) => ({
-        title: g.title,
-        color: getGoalColor(g),
-        hrs: getGoalWeekSeconds(g.id, weekKey) / 3600
-      })).filter((b) => b.hrs > 0);
-      const goalHrsTotal = buckets.reduce((a, b) => a + b.hrs, 0);
-      const otherHrs = Math.max(0, totalWeekHrs - goalHrsTotal);
-      if (otherHrs > 0.05) {
-        buckets.push({ title: 'Ohne Ziel', color: '#64748b', hrs: otherHrs });
-      }
+      const buckets = Array.from(periodGoalTotals.entries())
+        .map(([gid, sec]) => {
+          const meta = goalMetaMap.get(gid) || { title: 'Ohne Ziel', color: '#64748b' };
+          return { title: meta.title, color: meta.color, hrs: sec / 3600 };
+        })
+        .filter((b) => b.hrs > 0.02)
+        .sort((a, b) => b.hrs - a.hrs);
       const sumHrs = buckets.reduce((a, b) => a + b.hrs, 0);
       if (sumHrs > 0) {
         const segs = buckets.map((b) => {
@@ -1979,11 +2091,11 @@
           return `<span class="goal-dist-item"><span class="area-dot" style="background:${b.color};"></span><strong>${escapeHtml(b.title)}</strong> ${b.hrs.toFixed(1)}h (${pct}%)</span>`;
         }).join('');
         breakdownEl.innerHTML = `
-          <div class="section-kicker">Zeitverteilung nach Zielen (${weekKey})</div>
+          <div class="section-kicker">Zeitverteilung nach Zielen (${chartPeriodLabel} · ${sumHrs.toFixed(1)} h)</div>
           <div class="goal-dist-bar">${segs}</div>
           <div class="goal-dist-legend">${legend}</div>`;
       } else {
-        breakdownEl.innerHTML = `<p class="hint-text">Noch keine getrackten Sessions in ${weekKey}.</p>`;
+        breakdownEl.innerHTML = `<p class="hint-text">Noch keine getrackten Sessions in ${chartPeriodLabel}.</p>`;
       }
     }
 
@@ -3056,6 +3168,45 @@
         showToast(err.message || 'Fehler beim Löschen.');
       }
     });
+
+    // Reflection Chart controls (Woche / Monat + Prev/Next + Tap day for breakdown)
+    const refModeSwitch = document.getElementById('reflect-chart-mode-switch');
+    if (refModeSwitch) {
+      refModeSwitch.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-reflect-range]');
+        if (!btn) return;
+        reflectChartRange = btn.dataset.reflectRange;
+        reflectChartOffset = 0;
+        reflectSelectedDayIso = null;
+        renderReflect();
+      });
+    }
+    const refPrevBtn = document.getElementById('reflect-chart-prev');
+    if (refPrevBtn) {
+      refPrevBtn.addEventListener('click', () => {
+        reflectChartOffset -= 1;
+        reflectSelectedDayIso = null;
+        renderReflect();
+      });
+    }
+    const refNextBtn = document.getElementById('reflect-chart-next');
+    if (refNextBtn) {
+      refNextBtn.addEventListener('click', () => {
+        reflectChartOffset += 1;
+        reflectSelectedDayIso = null;
+        renderReflect();
+      });
+    }
+    const refWeekChart = document.getElementById('reflect-week-chart');
+    if (refWeekChart) {
+      refWeekChart.addEventListener('click', (e) => {
+        const col = e.target.closest('[data-reflect-day]');
+        if (!col) return;
+        const iso = col.dataset.reflectDay;
+        reflectSelectedDayIso = reflectSelectedDayIso === iso ? null : iso;
+        renderReflect();
+      });
+    }
 
     // Reflection Form
     document.getElementById('reflection-form').addEventListener('submit', (e) => {

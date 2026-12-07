@@ -183,13 +183,24 @@
           <div id="reflect-insights" class="reflect-insights"></div>
         </div>
 
-        <!-- Wochen-Aktivität (Mo-So) + Ziel-Verteilung -->
+        <!-- Ziele pro Tag (Woche / Monat gestapelt) + Zeitverteilung -->
         <div class="card">
-          <div class="card-head">
-            <h3>Wochen-Aktivität &amp; Zeitverteilung</h3>
-            <span class="week-badge" id="reflect-peak-badge">Mo–So</span>
+          <div class="card-head" style="flex-wrap:wrap;gap:8px;">
+            <h3>Ziele pro Tag</h3>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <div class="segmented-ctrl" id="reflect-chart-mode-switch">
+                <button type="button" class="seg-btn active" data-reflect-range="week">Woche</button>
+                <button type="button" class="seg-btn" data-reflect-range="month">Monat</button>
+              </div>
+              <button type="button" id="reflect-chart-prev" class="btn-micro" title="Zurück">◀</button>
+              <span class="week-badge" id="reflect-chart-period-label">KW</span>
+              <button type="button" id="reflect-chart-next" class="btn-micro" title="Vor">▶</button>
+            </div>
           </div>
-          <div id="reflect-week-chart" class="week-bar-chart"></div>
+          <div id="reflect-week-chart-scroll" class="reflect-chart-scroll">
+            <div id="reflect-week-chart" class="week-bar-chart"></div>
+          </div>
+          <div id="reflect-day-detail" class="reflect-day-detail hidden"></div>
           <div id="reflect-goal-breakdown" class="goal-breakdown-wrap"></div>
         </div>
 
