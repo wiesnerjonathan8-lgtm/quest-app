@@ -1198,56 +1198,33 @@ input:focus, select:focus, textarea:focus {
 .cal-block-time { font-size: 0.64rem; opacity: 0.82; display: block; }
 .cal-block-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 
-/* Weekly / Monthly Stacked Goal Bar Chart */
+/* Weekly / Monthly Multi-Line Goal Chart (SVG) */
 .reflect-chart-scroll {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   padding-bottom: 4px;
 }
-.week-bar-chart {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 8px;
-  align-items: end;
-  height: 150px;
-  padding-top: 8px;
-}
-.week-bar-chart.month-mode {
-  grid-template-columns: repeat(var(--month-days, 30), minmax(16px, 1fr));
-  min-width: 560px;
-  gap: 3px;
-  height: 145px;
-}
-.bar-col {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  height: 100%;
-  justify-content: flex-end;
-  gap: 4px;
-  cursor: pointer;
-}
-.bar-col.is-today .bar-day { color: var(--accent); font-weight: 700; }
-.bar-val { font-size: 0.68rem; color: var(--gold); font-weight: 600; min-height: 13px; }
-.week-bar-chart.month-mode .bar-val { font-size: 0.56rem; }
-.bar-fill-wrap {
+.goal-line-svg {
+  display: block;
   width: 100%;
-  max-width: 34px;
-  height: 92px;
-  background: var(--bg-input);
-  border-radius: 4px;
-  display: flex;
-  flex-direction: column-reverse;
-  align-items: stretch;
-  overflow: hidden;
-  gap: 1px;
+  height: auto;
+  user-select: none;
 }
-.week-bar-chart.month-mode .bar-fill-wrap { max-width: 18px; border-radius: 3px; }
-.bar-fill { width: 100%; background: var(--gold); border-radius: 3px 3px 0 0; min-height: 2px; }
-.bar-seg { width: 100%; min-height: 2px; flex-shrink: 0; }
-.bar-day { font-size: 0.72rem; color: var(--text-muted); }
-.week-bar-chart.month-mode .bar-day { font-size: 0.6rem; }
-.bar-sub { font-size: 0.62rem; color: var(--text-muted); white-space: nowrap; }
+.goal-line-svg.month-mode {
+  min-width: 580px;
+}
+.goal-dist-item.toggleable {
+  cursor: pointer;
+  padding: 3px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  transition: opacity 0.12s ease;
+}
+.goal-dist-item.toggleable.is-hidden {
+  opacity: 0.35;
+  text-decoration: line-through;
+}
 
 .reflect-day-detail {
   margin-top: 8px;
@@ -1262,6 +1239,30 @@ input:focus, select:focus, textarea:focus {
   gap: 6px 12px;
   align-items: center;
 }
+
+/* Reusable bar chart primitives (used by Samsung Health 7-day steps chart) */
+.bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.bar-val { font-size: 0.68rem; color: var(--gold); font-weight: 600; min-height: 13px; }
+.bar-fill-wrap {
+  width: 100%;
+  max-width: 34px;
+  height: 74px;
+  background: var(--bg-input);
+  border-radius: 4px;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+.bar-fill { width: 100%; background: var(--gold); border-radius: 3px 3px 0 0; min-height: 2px; }
+.bar-day { font-size: 0.72rem; color: var(--text-muted); }
+.bar-sub { font-size: 0.62rem; color: var(--text-muted); white-space: nowrap; }
 
 /* Reflection Analytics */
 .kpi-delta {
